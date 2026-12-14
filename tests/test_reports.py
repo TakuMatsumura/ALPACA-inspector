@@ -429,3 +429,19 @@ def test_review_requester_is_distinct_from_required_reviewer_role():
     assert "依頼元　業務係" in tasks and "依頼先（確認者の役割）　審査班" in tasks
     assert tasks.index("依頼元　業務係") < tasks.index("依頼先（確認者の役割）　審査班")
     assert "依頼元" not in reports.render(reports.redact(data))
+
+
+def test_exclusion_summary_shows_origin_of_success_only():
+    data = sample()
+    item = data["items"][0]
+    item.update(
+        scope="api",
+        excluded=[
+            {"result": "failure", "reason": "WRONG_SCOPE", "scope": "other", "record": "0"},
+            {"result": "success", "reason": "WRONG_SCOPE", "scope": "web<>", "record": "1"},
+        ],
+    )
+    summary = reports.render(data).split("<aside>")[1].split("</aside>")[0]
+    assert "web&lt;&gt; の成功記録を api では除外" in summary
+    assert "other" not in summary
+    assert "web" not in reports.render(reports.redact(data))

@@ -57,7 +57,7 @@ IMPACT = {
     "affected": "影響範囲",
     "packages": "影響を受けたパッケージ",
     "reused": "再利用",
-    "rechecked": "再確認",
+    "rechecked": "今回照合した項目",
 }
 IMPACT_REASONS = {
     "NO_BASELINE": "初回検査",
@@ -395,7 +395,18 @@ def _exclusions(indexed):
         records = item.get("excluded", [])
         for reason in dict.fromkeys(r["reason"] for r in records if r.get("result") == "success"):
             key = (reason, item["state"] == "satisfied" and reason == "DUPLICATE")
-            groups.setdefault(key, []).append(_item_link(n, item))
+            link = _item_link(n, item)
+            if reason == "WRONG_SCOPE":
+                scopes = dict.fromkeys(
+                    r["scope"]
+                    for r in records
+                    if r.get("reason") == reason and r.get("result") == "success" and r.get("scope")
+                )
+                if scopes:
+                    example = "例　" if len(scopes) > 1 else ""
+                    source = _text(next(iter(scopes)))
+                    link += f"（{example}{source} の成功記録を {_text(item.get('scope', '.'))} では除外）"
+            groups.setdefault(key, []).append(link)
     if not groups:
         return ""
     chips = []
@@ -662,7 +673,14 @@ def _comparison(item):
                 if actual[:12] == expected[:12]:
                     continue
                 expected, actual = expected[:12], actual[:12]
-            notes.append(f"{label} <b>{_text(expected)}</b> ／ 除外例 <code>{_text(actual)}</code>")
+            if field == "scope":
+                notes.append(
+                    f"<b>{_text(expected)}</b> 用の条件では <code>{_text(actual)}</code> の記録を除外"
+                )
+            else:
+                notes.append(
+                    f"{label} <b>{_text(expected)}</b> ／ 除外例 <code>{_text(actual)}</code>"
+                )
     if item["next"]["action"] == "request_review" and item.get("reviewer_role"):
         origin = item["next"].get("role")
         requester = f"<b>依頼元　{_text(origin)}</b>　→　" if origin else ""

@@ -126,7 +126,7 @@ def review(folder, lock, record, hour):
             "check_id": "C05",
             "source": "demo-review",
             "reviewer": "reviewer-01",
-            "reviewer_role": "technical",
+            "reviewer_role": "技術審査員",
             "decision": "accepted",
             "timestamp": f"2026-12-15T{hour:02}:00:00Z",
             "files": {f["path"]: f["sha256"] for f in lock["manifest"]["files"]},

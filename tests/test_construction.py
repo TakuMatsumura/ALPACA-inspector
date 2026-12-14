@@ -46,6 +46,7 @@ def test_a19_first_inspection(demo):
     assert items["C05"]["reasons"] == ["WRONG_TARGET"]
     assert items["C05"]["excluded"][0]["record"] == "tech-01"
     html = (demo / "initial/report.html").read_text(encoding="utf-8")
+    assert "依頼元　技術担当" in html and "依頼先（確認者の役割）　技術審査員" in html
     for text in ("差額 2,000,000 円", "対象版違い", "対象版のレビューを依頼する"):
         assert text in html
 
@@ -74,7 +75,7 @@ def test_a20_review_is_bound_to_current_files(demo):
     assert review["excluded"] == by_id(corrected)["C05"]["excluded"]
     (accepted,) = review["accepted"]
     assert accepted["record"] == "tech-02"
-    assert accepted["reviewer_role"] == "technical"
+    assert accepted["reviewer_role"] == "技術審査員"
     assert accepted["target"] == final["target"]
     assert accepted["files"] == {f["path"]: f["sha256"] for f in final["manifest"]["files"]}
 
