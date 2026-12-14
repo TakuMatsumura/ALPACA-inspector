@@ -13,7 +13,6 @@ NS = "http://schemas.openxmlformats.org"
 REL = f"{NS}/officeDocument/2006/relationships"
 MIME = "application/vnd.openxmlformats-officedocument."
 FIELDS = [
-    ("案件番号", "K-014"),
     ("工期", "2027-04-01/2027-04-30"),
     ("通貨", "JPY"),
     ("税区分", "税別"),
@@ -48,8 +47,10 @@ def package(path, parts, types):
             archive.writestr(ZipInfo(name), content.encode("utf-8"))
 
 
-def request(path, amount):
-    fields = FIELDS + [
+def request(path, amount, *, project="K-014"):
+    fields = [
+        ("案件番号", project),
+        *FIELDS,
         ("工期開始", "2027-04-01"),
         ("工期終了", "2027-04-30"),
         ("担当部署", "施設管理部"),
@@ -74,12 +75,12 @@ def request(path, amount):
     )
 
 
-def quote(path, amount):
+def quote(path, amount, *, project="K-014"):
     main = f"{NS}/spreadsheetml/2006/main"
     cover = "".join(
         f'<row r="{i}"><c r="A{i}" t="inlineStr"><is><t>{label}</t></is></c>'
         f'<c r="B{i}" t="inlineStr"><is><t>{value}</t></is></c></row>'
-        for i, (label, value) in enumerate(FIELDS, start=4)
+        for i, (label, value) in enumerate([("案件番号", project), *FIELDS], start=4)
     )
     total = (
         '<row r="18"><c r="E18" t="inlineStr"><is><t>見積額</t></is></c>'
@@ -104,11 +105,11 @@ def quote(path, amount):
     package(path, parts, types)
 
 
-def snapshot(folder, amount, quoted=32_000_000):
+def snapshot(folder, amount, quoted=32_000_000, *, project="K-014"):
     target = folder / "target"
     target.mkdir(parents=True)
-    request(target / "request.docx", amount)
-    quote(target / "quote.xlsx", quoted)
+    request(target / "request.docx", amount, project=project)
+    quote(target / "quote.xlsx", quoted, project=project)
     shutil.copyfile(PLAN, folder / "plan.yaml")
     lock = folder / "plan.lock.json"
     inspect("lock", folder / "plan.yaml", "--out", lock)
