@@ -1,0 +1,98 @@
+:root {
+  --ink: #162642;
+  --muted: #526581;
+  --paper: #fff;
+  --line: #dbe2ec;
+  --teal: #007866;
+  color: var(--ink);
+  background: #f4f7fb;
+  font: 16px/1.65 system-ui, "Yu Gothic", sans-serif;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+* { box-sizing: border-box }
+body, h1, h2, h3, p, ul { margin: 0 }
+header { color: white; background: var(--ink) }
+main, header div { width: min(1096px, 93%); margin: auto }
+header div, .title, .scope > div { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap }
+header div { justify-content: space-between; padding: .85rem 0 }
+header b { font-size: 1.15rem; letter-spacing: .015em }
+header b::before {
+  content: ""; display: inline-block; width: 1.3em; height: 1em;
+  margin-right: .5em; background: #65e4c4;
+  clip-path: polygon(0 0, 31% 0, 50% 46%, 69% 0, 100% 0, 53% 100%, 47% 100%);
+}
+header span { font-size: .82rem; color: #cee0f5 }
+.title { margin: 1.8rem 0 1rem; color: var(--muted); font-size: .88rem }
+h1, h2 { margin-right: auto; color: var(--ink); font-size: 1.1rem; letter-spacing: .035em }
+h1 { font-size: 1.62rem }
+code, pre, a { font: .92em/1.6 ui-monospace, monospace }
+code { color: var(--muted) }
+.summary, section, article {
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 3px 8px #24375606;
+}
+.summary { display: grid; grid-template-columns: repeat(3,1fr); overflow: hidden }
+.summary > div { display: grid; gap: .5rem; padding: 1.35rem 1.6rem; align-content: start }
+.summary > div + div { border-left: 1px solid var(--line) }
+.summary span, small, p { color: var(--muted); font-size: .9rem }
+strong { font-size: 1.35rem }
+.summary > div:first-child { background: #e4f7f1; color: #005447 }
+.score { font: 700 2.7rem/1.1 system-ui; letter-spacing: -.04em }
+progress { width: 100%; height: .75rem; accent-color: var(--teal) }
+section, article { padding: 1.15rem 1.5rem; margin-top: 1rem }
+aside {
+  display: flex; gap: .38rem 1.4rem; flex-wrap: wrap; margin: .8rem 0;
+  font-size: .9rem; color: var(--muted);
+}
+.scope > div { font-size: .91rem; margin-top: .6rem; color: var(--muted) }
+.scope b { color: var(--ink); padding-left: .25rem }
+.scope summary, .scope li { font-size: .88rem }
+.tasks { border: none; background: none; box-shadow: none; padding: 0 }
+.tasks .title { margin-bottom: 0 }
+select {
+  border: 1px solid #b3becf; color: var(--ink); background: var(--paper);
+  padding: .42rem; max-width: 100%; border-radius: 6px; font: inherit;
+}
+article { border-left: 4px solid #e29345; margin-top: .7rem }
+
+h3 { font-size: 1.02rem }
+h3 span {
+  display: inline-block; color: #80450e; background: #fff0d7; border-radius: 6px;
+  margin-right: .76rem; padding: .1rem .58rem; font-size: .88rem;
+}
+ul { list-style: none; padding: 0 }
+li, p { margin-top: .6rem }
+li, details { font-size: .94rem }
+.rows li { display: grid; grid-template-columns: 23% 36% 1fr; gap: .6rem; align-items: baseline }
+.rows li + li, details + details { border-top: 1px solid var(--line) }
+.rows li + li { padding-top: .6rem }
+.rows span { color: var(--muted) }
+a { color: #2151a3; font-weight: bold; text-underline-offset: .22em }
+details { padding: .5rem 0; scroll-margin-top: 2rem }
+summary { color: #294c78; cursor: pointer }
+summary:hover, a:hover { color: var(--teal) }
+details:target { background: #fff5d7 }
+pre {
+  white-space: pre-wrap; max-height: 60vh; overflow: auto; padding: 1rem;
+  border-radius: 8px; background: #f4f7fb; color: #334c6c;
+}
+footer { padding: 1.5rem 0 3rem; color: var(--muted); font-size: .86rem }
+@media (max-width: 720px) {
+  h1, .title h2 { flex-basis: 100% }
+  .summary { display: block }
+  .summary > div, section, article { padding: .9rem 1rem }
+  .summary > div + div { border-left: 0; border-top: 1px solid var(--line) }
+  .summary > div { gap: .18rem }
+  .title, header div { gap: .5rem }
+  .scope > div { gap: .42rem .82rem }
+  .rows li { grid-template-columns: 1fr 1fr; gap: .18rem }
+  .rows span { grid-column: 1 / -1 }
+}
+@media print {
+  :root, header { color: black; background: white }
+  article, .summary { break-inside: avoid }
+  label, header span { display: none }
+}
