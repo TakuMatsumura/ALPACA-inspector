@@ -1,0 +1,8 @@
+schema: vicugna-inspector.mapping/v1
+bindings:
+  - id: R02
+    source: {path: design.md, heading: 予約競合}
+    design: D02
+    implementation: [booking/service.py]
+    tests: [T10, T11]
+    status: confirmed

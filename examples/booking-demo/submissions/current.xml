@@ -1,0 +1,14 @@
+<testsuites>
+  <testsuite name="pytest" tests="10" errors="0" failures="0" skipped="0">
+    <testcase classname="test_booking" name="test_book"/>
+    <testcase classname="test_booking" name="test_cancel"/>
+    <testcase classname="test_booking" name="test_missing"/>
+    <testcase classname="test_booking" name="test_zero_duration"/>
+    <testcase classname="test_booking" name="test_reversed"/>
+    <testcase classname="test_booking" name="test_negative"/>
+    <testcase classname="test_booking" name="test_late"/>
+    <testcase classname="test_booking" name="test_whole_day"/>
+    <testcase classname="test_booking" name="test_adjacent"/>
+    <testcase classname="test_booking" name="test_adjacent"/>
+  </testsuite>
+</testsuites>

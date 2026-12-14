@@ -1,0 +1,20 @@
+schema: vicugna-inspector.plan/v1
+id: room-booking
+root: ./target
+scope_complete: true
+execution: individual
+requirements: [R02, R03]
+mapping: mapping.yaml
+checks:
+  - {id: T01, rule: test, test: "test_booking::test_book"}
+  - {id: T02, rule: test, test: "test_booking::test_cancel"}
+  - {id: T03, rule: test, test: "test_booking::test_missing"}
+  - {id: T04, rule: test, test: "test_booking::test_zero_duration"}
+  - {id: T05, rule: test, test: "test_booking::test_reversed"}
+  - {id: T06, rule: test, test: "test_booking::test_negative"}
+  - {id: T07, rule: test, test: "test_booking::test_late"}
+  - {id: T08, rule: test, test: "test_booking::test_whole_day"}
+  - {id: T09, rule: test, test: "test_booking::test_adjacent"}
+  - {id: T10, rule: test, test: "test_booking::test_concurrent"}
+  - {id: T11, rule: test, test: "test_booking::test_overlap"}
+  - {id: T12, rule: test, test: "test_booking::test_rebook"}

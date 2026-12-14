@@ -1,0 +1,79 @@
+# Vicugna Inspector
+
+**今回の対象版で、何を確認できていて、次に何をすべきか。**
+文書1枚からリポジトリまで、手元のファイルと試験記録を読み、静的 HTML と JSON で根拠をたどれる検査 CLI です。Git、CI、ALPACA-FW、LLM は任意です。検査時の外部通信や対象コードの実行は不要です。
+
+Offline document inspection and version-bound pytest evidence checks. Python 3.11+ · MIT · v0.1 MVP
+
+## まず手順書を調べる
+
+リポジトリのルートから実行します。配布先への公開はまだ行っていません。
+
+```sh
+python -m venv .venv
+# Windows PowerShell では .venv\Scripts\Activate.ps1
+source .venv/bin/activate
+python -m pip install .
+vicugna-inspector --version
+vicugna-inspector scan examples/guide.md --out guide-report
+```
+
+`guide-report/report.html` をブラウザで開きます。12行目の別紙は確認範囲外、18行目の担当者は仮記入候補です。計画がないため充足率は表示しません。[画面例](docs/screenshots/guide.png)
+
+## 成功記録が12件あるのに、なぜ9/12なのか
+
+```sh
+python examples/demo.py demo-output
+```
+
+[予約アプリのデモ](examples/README.md) は全て合成データです。Git を必要としない手順書の探索も含みます。毎回、新しい出力先を指定してください。
+
+| 開くファイル | 確認すること |
+|---|---|
+| `demo-output/initial/report.html` | 成功12件のうち、T09 は同一実行の重複。T10・T11 は旧版なので現行版で再試験。T12 は記録を先に探す。充足は9/12 |
+| `demo-output/final/report.html` | 追加後は12/12。重複と旧版の履歴を保持し、出所は未検証、外部記録上は正式承認待ち。[画面例](docs/screenshots/final.png) |
+
+![予約アプリの初回結果。9/12、出所未検証、正式承認待ちと次の3件](docs/screenshots/initial.png)
+
+## 自分の条件を固定する
+
+`scan` には単独ファイルかフォルダを指定します。繰り返し照合する場合は、対象の外に計画と成果物を保存します。
+
+```sh
+vicugna-inspector init examples/guide.md --profile documents --out plan.yaml
+```
+
+案の `checks: []` を、たとえば次のように置き換えます。初期案は意図的に必須項目を空にしています。例では文書の記載どおり、担当者が TBD なので未充足です。
+
+```yaml
+checks:
+  - id: GUIDE-02
+    rule: field.filled
+    source: {path: guide.md, label: 担当者}
+    reject: [TBD, 未定]
+```
+
+```sh
+vicugna-inspector lock plan.yaml --out plan.lock.json
+vicugna-inspector check plan.lock.json --out result
+```
+
+- `scan` と `check` は `--out` を省くと JSON を標準出力へ返します。`--shared` でパス、原文、識別情報を除いた共有用出力を選べます。既存ファイルを上書きしません。
+- 必須試験には `--profile tests` を利用できます。試験前に固定し、試験時点の版・計画・環境・実行情報と XML ハッシュを記録します。照合時に `--evidence run.json` を必要数指定します。XML 単体から版や必須数を推測しません。
+- 改定や再検査では `--previous result/report.json` を指定します。計画を縮小したときは以前の不足を対象外として引き継ぎます。前回結果の指定がない場合、変更履歴は比較できません。
+- `--approval approval.json` で別途受け取った承認待ち記録を照合できます。記録がなければ不明です。Inspector は正式承認を発行しません。
+
+| 終了コード | 意味 |
+|---|---|
+| 0 | 処理完了。探索完了や対象なしも含み、製品品質は保証しない |
+| 1 | 適用必須項目に未充足あり |
+| 2 | 版変更、入力不備、適用保留、必須の判定不能などで検査未完了 |
+| 3 | 内部異常 |
+
+## ドキュメント
+
+[設計判断](docs/architecture.md) · [対象と制限](docs/scope.md) · [計画・比較](docs/plans.md) · [文書規則と対応表](docs/rules.md) · [試験記録の形式](docs/evidence.md) · [合成例の期待値](docs/fixtures.md) · [進捗と受入記録](docs/validation.md) · [開発参加](CONTRIBUTING.md)
+
+日本語・英語の UTF-8 文書を扱います。Markdown、TXT、JSON、YAML と pytest JUnit XML の対応範囲は上記の仕様を参照してください。Word、Excel、PDF の本文照合は v0.2 の予定です。原本は [00_input](00_input/README.md) に保存しています。
+
+[MIT License](LICENSE) © 2026 TakuMatsumura · [第三者表示](NOTICE.md)
