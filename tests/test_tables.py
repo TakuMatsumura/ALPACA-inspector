@@ -152,7 +152,12 @@ def test_table_size_limit(monkeypatch):
     "unsafe", ["../x", "dir/../x", "%2e%2e/x", "/x", "C:/x", "dir\\x", "PART.XML"]
 )
 def test_reject_unsafe_or_duplicate_office_paths(unsafe):
-    raw = _zip({"part.xml": "ok", unsafe: "text"})
+    # ZipInfo normalizes Windows separators when writing. Preserve the exact
+    # bytes in both the local header and central directory for this input.
+    raw = _zip({"part.xml": "ok", unsafe.replace(chr(92), "|"): "text"})
+    if chr(92) in unsafe:
+        raw = raw.replace(b"dir|x", unsafe.encode())
+        assert raw.count(unsafe.encode()) == 2
     with pytest.raises(ValueError), ooxml.open_package(raw):
         pytest.fail("Invalid package opened")
 
