@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:vicugna-inspector:results:v1",
+  "title": "Vicugna Inspector results v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "source", "run_id", "attempt", "timestamp", "target", "plan_hash", "language", "results"],
+  "properties": {
+    "schema": {"const": "vicugna-inspector.results/v1"},
+    "source": {"$ref": "#/$defs/text"},
+    "run_id": {"$ref": "#/$defs/text"},
+    "attempt": {"type": "integer", "minimum": 1},
+    "timestamp": {
+      "type": "string",
+      "pattern": "^[0-9]{4}-?[0-9]{2}-?[0-9]{2}T[0-9]{2}:?[0-9]{2}(:?[0-9]{2})?([.,][0-9]+)?(Z|[+-][0-9]{2}:?[0-9]{2})$"
+    },
+    "target": {"$ref": "#/$defs/sha256"},
+    "plan_hash": {"$ref": "#/$defs/sha256"},
+    "language": {"$ref": "#/$defs/text"},
+    "results": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["test", "result"],
+        "properties": {
+          "test": {"$ref": "#/$defs/text"},
+          "result": {
+            "$ref": "#/$defs/text",
+            "description": "success, failure, error or skipped. Preserve all other strings as unknown outcomes."
+          }
+        }
+      }
+    },
+    "environment": {"$ref": "#/$defs/text"},
+    "scope": {"$ref": "#/$defs/text"},
+    "parameters": {"type": "object"}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "not": {"pattern": "\\u0000"}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64}
+  }
+}

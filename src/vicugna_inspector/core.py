@@ -66,9 +66,10 @@ def _label(item):
 def _changes(previous, current, reason):
     if previous is None:
         return {}
+    if previous.get("schema") != REPORT:
+        raise ValueError("Unsupported previous report schema")
     if (
-        previous.get("schema") != REPORT
-        or previous.get("status") not in ("evaluated", "no_items")
+        previous.get("status") not in ("evaluated", "no_items")
         or previous.get("shared")
         or not isinstance(previous.get("items"), list)
     ):
@@ -229,7 +230,8 @@ def check(
     )
     names = {c["test"] for c in tests}
     report["unmatched_records"] = [
-        dict(r, reason="NOT_PLANNED") for r in sorted(records, key=digest) if r["test"] not in names
+        dict(r, reason="NOT_PLANNED")
+        for r in sorted((r for r in records if r["test"] not in names), key=digest)
     ]
     review_ids = {c["id"] for c in active if c["rule"] == "review"}
     report["unmatched_records"].extend(
@@ -237,8 +239,9 @@ def check(
         for r in sorted(review_records, key=digest)
         if r["check_id"] not in review_ids
     )
+    files = {entry["path"]: entry for entry in manifest.get("files", ())}
     for c in active:
-        observation = cached.get(digest(identity(c)))
+        observation = cached.get(digest(identity(c))) if cached else None
         analysis["reused" if observation else "rechecked"].append(_label(c))
         if observation:
             item = rules.decide(c, manifest, plan.get("scope_complete", False), observation, None)
@@ -264,7 +267,7 @@ def check(
                 c, manifest, documents, plan.get("scope_complete", False), previous
             )
         else:
-            item = rules.evaluate(c, manifest, documents, plan.get("scope_complete", False))
+            item = rules.evaluate(c, manifest, documents, plan.get("scope_complete", False), files)
         # A changed expectation cannot silently close a previous gap with the same label.
         definition = {k: v for k, v in c.items() if k not in rules.COMMON}
         if c["rule"] == "test":

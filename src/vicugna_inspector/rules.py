@@ -247,9 +247,12 @@ def _value_check(check, source, document):
     return None
 
 
-def evaluate(check: dict, manifest: dict, documents: dict, scope_complete: bool) -> dict:
-    """Evaluate a validated check without fetching any additional documents."""
-    files = {entry["path"]: entry for entry in manifest["files"]}
+def evaluate(
+    check: dict, manifest: dict, documents: dict, scope_complete: bool, files=None
+) -> dict:
+    """Evaluate one condition, sharing the inventory index across a plan."""
+    if files is None:
+        files = {entry["path"]: entry for entry in manifest["files"]}
     source = dict(check["source"]) if "source" in check else {"path": check["path"]}
     path = source["path"]
     entry = files.get(path, {})
@@ -381,10 +384,11 @@ def trace(
     mapping: dict, requirements: list[str], checks: list[dict], manifest: dict, documents: dict
 ) -> list[dict]:
     """Resolve explicit mappings. Keep broken and provisional bindings for review."""
+    if isinstance(mapping, dict) and mapping.get("schema") != "vicugna-inspector.mapping/v1":
+        raise ValueError("Unsupported mapping schema")
     _require(
         isinstance(mapping, dict)
         and set(mapping) == {"schema", "bindings"}
-        and mapping["schema"] == "vicugna-inspector.mapping/v1"
         and isinstance(mapping["bindings"], list),
         "Invalid mapping",
     )

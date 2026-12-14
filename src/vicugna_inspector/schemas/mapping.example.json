@@ -1,0 +1,13 @@
+{
+  "schema": "vicugna-inspector.mapping/v1",
+  "bindings": [
+    {
+      "id": "R01",
+      "status": "confirmed",
+      "design": "D01",
+      "source": {"path": "design.md", "heading": "Reservation"},
+      "implementation": ["booking.js"],
+      "tests": ["T01"]
+    }
+  ]
+}

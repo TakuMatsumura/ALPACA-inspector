@@ -1,0 +1,268 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:vicugna-inspector:report:v1",
+  "title": "Vicugna Inspector report v1",
+  "type": "object",
+  "properties": {
+    "schema": {"const": "vicugna-inspector.report/v1"},
+    "status": {"enum": ["no_plan", "no_items", "on_hold", "evaluated", "stale"]},
+    "coverage": {"$ref": "#/$defs/coverage"},
+    "optional_coverage": {"$ref": "#/$defs/coverage"},
+    "submitted_successes": {"type": "integer", "minimum": 0},
+    "provenance": {"const": "unverified"}
+  },
+  "required": ["schema", "status", "coverage", "optional_coverage", "submitted_successes", "provenance"],
+  "unevaluatedProperties": false,
+  "allOf": [
+    {
+      "if": {"required": ["shared"]},
+      "then": {
+        "required": ["shared", "manifest", "items", "approval", "finding_count", "exception_count", "unmapped_count"],
+        "properties": {
+          "shared": {"const": true},
+          "manifest": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["counts"],
+            "properties": {
+              "counts": {"$ref": "#/$defs/counts"},
+              "limit_counts": {
+                "type": "object",
+                "propertyNames": {
+                  "enum": [
+                    "SCAN_LIMIT", "BYTE_LIMIT", "DOCUMENT_LIMIT", "ANALYSIS_LIMIT",
+                    "TIME_LIMIT", "MEMORY_LIMIT", "EXPANSION_LIMIT"
+                  ]
+                },
+                "additionalProperties": {"type": "integer", "minimum": 0}
+              }
+            }
+          },
+          "items": {"type": "array", "items": {"$ref": "#/$defs/sharedItem"}},
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["state"],
+            "properties": {"state": {"enum": ["unknown", "pending"]}, "kind": {"enum": ["decision", "approval"]}}
+          },
+          "finding_count": {"type": "integer", "minimum": 0},
+          "exception_count": {"type": "integer", "minimum": 0},
+          "unmapped_count": {"type": "integer", "minimum": 0},
+          "impact_counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["added", "modified", "deleted", "moved", "affected", "packages", "reused", "rechecked"],
+            "properties": {
+              "added": {"type": "integer", "minimum": 0},
+              "modified": {"type": "integer", "minimum": 0},
+              "deleted": {"type": "integer", "minimum": 0},
+              "moved": {"type": "integer", "minimum": 0},
+              "affected": {"type": "integer", "minimum": 0},
+              "packages": {"type": "integer", "minimum": 0},
+              "reused": {"type": "integer", "minimum": 0},
+              "rechecked": {"type": "integer", "minimum": 0}
+            }
+          },
+          "ci_job_count": {"type": "integer", "minimum": 0},
+          "changes": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["removed", "retired", "previous_unresolved", "resolved", "ongoing", "new", "reconfirm"],
+            "properties": {
+              "removed": {"type": "integer", "minimum": 0},
+              "retired": {"type": "integer", "minimum": 0},
+              "previous_unresolved": {"type": "integer", "minimum": 0},
+              "resolved": {"type": "integer", "minimum": 0},
+              "ongoing": {"type": "integer", "minimum": 0},
+              "new": {"type": "integer", "minimum": 0},
+              "reconfirm": {"type": "integer", "minimum": 0}
+            }
+          }
+        }
+      },
+      "else": {
+        "required": [
+          "target", "plan_hash", "execution", "exceptions", "traces", "unmapped", "changes",
+          "manifest", "approval", "items"
+        ],
+        "properties": {
+          "target": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+          "plan_hash": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+          "execution": {"enum": ["individual", "suite"]},
+          "exceptions": {"type": "array", "items": {"type": "object"}},
+          "traces": {"type": "array", "items": {"type": "object"}},
+          "unmapped": {"type": "array", "items": {"$ref": "#/$defs/text"}},
+          "changes": {"type": "object"},
+          "manifest": {
+            "type": "object",
+            "required": ["counts", "files", "findings", "target", "reader"],
+            "properties": {
+              "counts": {"$ref": "#/$defs/counts"},
+              "target": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]},
+              "reader": {"$ref": "#/$defs/text"},
+              "findings": {"type": "array", "items": {"type": "object"}},
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "required": ["path", "status", "sha256"],
+                  "properties": {
+                    "path": {"type": "string"},
+                    "status": {"enum": ["parsed", "partial", "unsupported", "unreadable", "excluded", "missing"]},
+                    "sha256": {"oneOf": [{"$ref": "#/$defs/sha256"}, {"type": "null"}]}
+                  }
+                }
+              }
+            }
+          },
+          "approval": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["state"],
+            "properties": {
+              "state": {"enum": ["unknown", "pending"]},
+              "kind": {"enum": ["decision", "approval"]},
+              "source": {"$ref": "#/$defs/text"}
+            },
+            "if": {"properties": {"state": {"const": "pending"}}},
+            "then": {"required": ["source"]}
+          },
+          "items": {"type": "array", "items": {"$ref": "#/$defs/item"}},
+          "plan_id": {"$ref": "#/$defs/text"},
+          "ruleset": {"$ref": "#/$defs/text"},
+          "as_of": {"$ref": "#/$defs/text"},
+          "ci_jobs": {"type": "array", "items": {"type": "object"}},
+          "impact": {"type": "object"},
+          "unmatched_records": {"type": "array", "items": {"type": "object"}},
+          "expected_target": {"$ref": "#/$defs/sha256"}
+        }
+      }
+    },
+    {
+      "if": {"properties": {"status": {"const": "evaluated"}}},
+      "then": {"properties": {"coverage": {"type": "object"}}},
+      "else": {"properties": {"coverage": {"type": "null"}}}
+    }
+  ],
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "not": {"pattern": "\\u0000"}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "coverage": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["satisfied", "required"],
+          "properties": {"satisfied": {"type": "integer", "minimum": 0}, "required": {"type": "integer", "minimum": 1}}
+        },
+        {"type": "null"}
+      ]
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["parsed", "partial", "unsupported", "unreadable", "excluded", "missing"],
+      "properties": {
+        "parsed": {"type": "integer", "minimum": 0},
+        "partial": {"type": "integer", "minimum": 0},
+        "unsupported": {"type": "integer", "minimum": 0},
+        "unreadable": {"type": "integer", "minimum": 0},
+        "excluded": {"type": "integer", "minimum": 0},
+        "missing": {"type": "integer", "minimum": 0}
+      }
+    },
+    "item": {
+      "type": "object",
+      "required": [
+        "id", "state", "required", "reasons", "next", "accepted", "excluded", "condition", "rule",
+        "links", "environment", "scope", "parameters"
+      ],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "state": {"enum": ["satisfied", "mismatch", "missing_evidence", "indeterminate", "review"]},
+        "required": {"type": "boolean"},
+        "reasons": {"type": "array", "items": {"$ref": "#/$defs/reason"}, "uniqueItems": true},
+        "environment": {"$ref": "#/$defs/text"},
+        "scope": {"$ref": "#/$defs/text"},
+        "parameters": {"type": "object"},
+        "links": {"type": "array", "items": {"type": "string"}},
+        "condition": {"$ref": "#/$defs/sha256"},
+        "rule": {"$ref": "#/$defs/text"},
+        "next": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["role", "target", "action"],
+          "properties": {
+            "role": {"$ref": "#/$defs/text"},
+            "target": {"$ref": "#/$defs/sha256"},
+            "action": {
+              "enum": [
+                "none", "rerun", "collect", "rerun_suite", "review", "verify", "revise",
+                "inspect_source", "confirm_tax", "confirm_context", "choose_location",
+                "request_review", "review_amount"
+              ]
+            }
+          }
+        },
+        "accepted": {"type": "array", "items": {"$ref": "#/$defs/record"}},
+        "excluded": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/record",
+            "required": ["reason"],
+            "properties": {"reason": {"$ref": "#/$defs/reason"}}
+          }
+        }
+      }
+    },
+    "sharedItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "state", "required", "reasons", "next", "accepted_count", "excluded_count"],
+      "properties": {
+        "id": {"type": "string", "pattern": "^#[1-9][0-9]*$"},
+        "state": {"enum": ["satisfied", "mismatch", "missing_evidence", "indeterminate", "review"]},
+        "required": {"type": "boolean"},
+        "reasons": {"type": "array", "items": {"$ref": "#/$defs/reason"}, "uniqueItems": true},
+        "next": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["action"],
+          "properties": {
+            "action": {
+              "enum": [
+                "none", "rerun", "collect", "rerun_suite", "review", "verify", "revise",
+                "inspect_source", "confirm_tax", "confirm_context", "choose_location",
+                "request_review", "review_amount"
+              ]
+            }
+          }
+        },
+        "accepted_count": {"type": "integer", "minimum": 0},
+        "excluded_count": {"type": "integer", "minimum": 0}
+      }
+    },
+    "record": {
+      "type": "object",
+      "required": ["record", "target"],
+      "properties": {"record": {"type": "string"}, "target": {"$ref": "#/$defs/sha256"}}
+    },
+    "reason": {
+      "enum": [
+        "DUPLICATE", "WRONG_TARGET", "WRONG_PLAN", "WRONG_ENVIRONMENT", "WRONG_PARAMETERS",
+        "WRONG_SCOPE", "NO_RECORD", "SKIPPED", "FAILURE", "ERROR", "CONFLICT", "UNVERIFIED",
+        "OTHER_RUN", "SUPERSEDED", "MISSING_FILE", "UNREADABLE", "OUT_OF_SCOPE", "AMBIGUOUS",
+        "EMPTY", "VALUE_MISMATCH", "MISSING_FIELD", "MISSING_HEADING", "MISSING_REFERENCE",
+        "MISSING_TEXT", "MISSING_KEY", "DUPLICATE_ID", "INVALID_ID", "TYPE_MISMATCH", "TAX_UNKNOWN",
+        "CONTEXT_UNKNOWN", "CONTEXT_MISMATCH", "INVALID_AMOUNT", "INVALID_DATE", "MOVED", "FORMULA",
+        "EXTERNAL_REFERENCE", "CELL_ERROR", "UNSUPPORTED_CELL", "UNCERTAIN_LOCATIONS",
+        "TRACKED_CHANGE", "COMPLEX_LAYOUT", "IMAGE_PAGE", "NO_TEXT", "AMBIGUOUS_ORDER",
+        "WRONG_ROLE", "WRONG_FILES", "WRONG_CONTENT", "REJECTED", "WRONG_FORMAT", "WRONG_LANGUAGE",
+        "UNKNOWN_RESULT", "PACKAGE_UNAVAILABLE", "CI_REQUIRED", "WRONG_JOB", "CI_NO_RESULTS",
+        "CI_WRONG_SHA", "CI_WRONG_ATTEMPT", "CI_WRONG_RUN", "CI_WRONG_REPOSITORY", "CI_WRONG_REF",
+        "CI_DIRTY", "CI_NO_GIT", "CI_SKIPPED", "CI_CANCELLED", "CI_INCOMPLETE", "CI_FAILED",
+        "CI_MISSING_STEP"
+      ]
+    }
+  }
+}
