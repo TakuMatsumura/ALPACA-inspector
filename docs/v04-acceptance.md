@@ -32,7 +32,13 @@
 
 [前回まで](v03-acceptance.md) の D01〜D23、A01〜A25 を合わせ、**開発26/30件完了、受入29/32件合格**。残りは開発4件と受入3件。集計は初見の理解度や正式承認の代用にはならない。
 
-### 回帰と再導入
+### 模擬試験後の追加確認
+
+[AI 模擬試験の詳細](usability-simulation.md) に初回と再試験3回の条件・結果・解釈を記録した。各回は開発者役5名と業務担当者役5名。最終版 `8573b45` の主課題で全項目正解は両群とも資料のみ2/5、レポート併用5/5。追加課題は双方5/5。実利用者を対象とする A28・A29 の結果と開発完了数に変更なし。
+
+画面を更新し、重複の扱い、版と対象範囲の対比、訂正後の作業順、依頼元と確認者の区別を試験した。判定・採点表・実利用者の観察票は変更していない。Linux で自動試験461件が合格し、失敗・エラー・スキップは各0件。オフラインの Chromium で20組の HTML と JSON の一致と5種類の画面幅を確認した。[規定負荷の再測定](performance.md) でも各目標を満たした。
+
+### 模擬試験前の回帰と再導入
 
 1. Linux、Python 3.12.14 で `python -m pytest -q --junitxml=results.xml` を実行。454件合格、失敗・エラー・スキップ各0件。Ruff の検査と書式確認は src・tests・examples・tools の59ファイルで成功。
 2. 最初の macOS 実行では、不正な UTF-8 の名前をファイルシステム上に作成できず試験が失敗。全 OS でディレクトリ列挙境界に同じ名前を渡し、Linux では実ファイルも確認した。修正後の [Push](https://github.com/TakuMatsumura/Vicugna-inspector/actions/runs/49385767467) と [PR](https://github.com/TakuMatsumura/Vicugna-inspector/actions/runs/49385781799) は Ubuntu 3.11・Windows 3.12・macOS 3.13 の各3ジョブが成功。各 OS の実施件数に Linux ローカルの件数を転用しない。

@@ -114,7 +114,7 @@ vicugna-inspector check plan.lock.json --out result
 - 大きなレポートの再検査には [比較用索引](docs/impact.md#v04-の比較用索引) を使えます。初回の `check` に `--save-baseline` を付け、次回は `--previous 前回の出力先/baseline.json --incremental` を指定します。
 - 未処理の理由は [読取上限](docs/safety.md) で確認できます。通常版のレポートや索引には検査対象の情報が含まれます。外部に渡す前に [共有版の範囲](docs/output-safety.md) を確認してください。
 
-[受入結果と公開判断](docs/v04-acceptance.md) · [性能測定](docs/performance.md) · [再現性](docs/reproducibility.md) · [初見利用の検証手順](docs/usability.md) · [名称・配布の確認](docs/distribution-review.md)
+[受入結果と公開判断](docs/v04-acceptance.md) · [性能測定](docs/performance.md) · [再現性](docs/reproducibility.md) · [初見利用の検証手順](docs/usability.md) · [AI 模擬試験の結果](docs/usability-simulation.md) · [名称・配布の確認](docs/distribution-review.md)
 
 ## ドキュメント
 
