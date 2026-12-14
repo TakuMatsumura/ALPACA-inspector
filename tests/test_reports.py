@@ -117,3 +117,99 @@ def test_action_links_variants_and_carry_forward():
     shared = reports.redact(report)
     assert shared["changes"]["retired"] == 1
     assert "macOS" not in reports.render(shared)
+
+
+def business_sample():
+    report = sample()
+    report["approval"]["kind"] = "decision"
+    report["items"] = [
+        {
+            "id": "C04",
+            "rule": "business.amount",
+            "state": "mismatch",
+            "reasons": ["VALUE_MISMATCH"],
+            "sources": [
+                {"path": "request.docx", "table": 1, "row": 2, "column": 3, "label": PRIVATE},
+                {"path": "quote.xlsx", "sheet": "集計", "cell": "F18"},
+            ],
+            "unit": "JPY",
+            "difference": "2000000",
+            "next": {"action": "review_amount", "role": "起案者"},
+        },
+        {
+            "id": "C05",
+            "rule": "review",
+            "state": "missing_evidence",
+            "reasons": ["WRONG_TARGET"],
+            "excluded": [
+                {
+                    "record": "tech-old",
+                    "reviewer": PRIVATE,
+                    "reviewer_role": "技術担当",
+                    "timestamp": "2026-12-01T08:00:00Z",
+                    "decision": "accepted",
+                    "target": PRIVATE,
+                    "reason": "WRONG_TARGET",
+                }
+            ],
+            "next": {"action": "request_review", "role": "技術担当"},
+        },
+    ]
+    return report
+
+
+def test_business_report_distinguishes_review_and_external_decision():
+    report = business_sample()
+    html = reports.render(report)
+    audit = Audit()
+    audit.feed(html)
+    assert audit.snapshot == report
+    assert "決裁待ち" in html and "正式承認待ち" not in html
+    assert "差額 2,000,000 円" in html and "集計" in html and "F18" in html
+    assert "対象版のレビューを依頼する" in html and "対象版違い" in html
+    assert "確認済み" in html and "技術担当" in html
+    shared = reports.redact(report)
+    assert shared["approval"] == {"state": "pending", "kind": "decision"}
+    page = reports.render(shared)
+    assert "決裁待ち" in page
+    for secret in ("private", "tech-old", "request.docx", "F18", "2000000", "技術担当"):
+        assert secret not in page
+    report["approval"] = {"state": "unknown", "kind": PRIVATE}
+    assert "kind" not in reports.redact(report)["approval"]
+    assert "決裁待ち" not in reports.render(report)
+
+
+def test_ambiguous_fields_and_unknown_tax_prompt_confirmation():
+    report = business_sample()
+    amount, other = report["items"]
+    del amount["difference"]
+    amount.update(state="indeterminate", reasons=["TAX_UNKNOWN"], next={"action": "confirm_tax"})
+    other.update(
+        state="review",
+        reasons=["AMBIGUOUS"],
+        next={"action": "choose_location"},
+        candidates=[{"paragraph": 17, "heading": PRIVATE}, {"paragraph": 41}],
+    )
+    html = reports.render(report)
+    assert "税区分を確認" in html and "差額" not in html
+    assert "候補位置" in html and "段落 17" in html and "段落 41" in html
+    assert PRIVATE not in html and "private" not in reports.render(reports.redact(report))
+
+
+def test_scan_locations_and_formula_warning_without_following_links():
+    manifest = sample()["manifest"]
+    manifest["files"][0].update(
+        locations=6,
+        issues=[
+            {"reason": "FORMULA", "sheet": "集計", "cell": "B3", "has_cache": True},
+            {"reason": "EXTERNAL_REFERENCE", "sheet": PRIVATE, "cell": "E2"},
+            {"reason": "TRACKED_CHANGE", "paragraph": 7},
+            {"reason": "IMAGE_PAGE", "page": 9},
+        ],
+    )
+    html = reports.render(scan(manifest))
+    assert "読取位置 6件" in html
+    assert "数式" in html and "保存値あり" in html and "外部参照" in html
+    assert "変更履歴" in html and "段落 7" in html and "画像ページ" in html and "ページ 9" in html
+    assert PRIVATE not in html
+    assert "B3" not in reports.render(reports.redact(scan(manifest)))
