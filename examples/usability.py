@@ -23,6 +23,15 @@ RUBRICS = {
 }
 
 
+def history(first, second):
+    return (
+        "版の履歴（識別子はハッシュの先頭12文字）\n"
+        f"第1版　{first['target'][:12]}\n"
+        f"第2版　{second['target'][:12]}\n"
+        "今回の検査対象は第2版です。"
+    )
+
+
 def booking(folder, case):
     """Derive both the unannotated submission list and the real report from the same inputs."""
     prior = demo.candidate(folder / "a", "A", False)
@@ -31,9 +40,10 @@ def booking(folder, case):
     tests = {c["id"]: c["test"] for c in current["plan"]["checks"]}
     submitted = sorted([n for n in range(1, 13) if n not in [*old, missing]] + [duplicate])
     lines = [
-        "会議室予約　今回の検査結果について、残っている課題、判断の根拠と対応順、受入の可否を説明してください。",
+        "会議室予約　提出された記録の扱いと判断の根拠、残っている課題への対応順、受入の可否を説明してください。",
         "必須 T01〜T12。単一環境で個別の再試験可。項目ごとに対象版での成功記録が必要です。",
-        f"対象版 {current['target'][:12]}　承認システムの表示　承認待ち",
+        history(prior, current),
+        "承認システムの表示　承認待ち",
         "試験 ID　実行 ID　対象版　結果",
     ]
     args = ["check", folder / "b/plan.lock.json"]
@@ -93,7 +103,8 @@ def business(folder, case):
         [
             "修繕工事　この稟議をどう扱いますか。判断の根拠、次の作業と担当、その順序を説明してください。",
             "申請と見積は同じ案件・条件で照合します。技術担当の確認は対象の資料一式について必要です。",
-            f"対象一式 {new['target'][:12]}　案件 {project}　屋上防水改修　施設管理部",
+            history(old, new),
+            f"案件 {project}　屋上防水改修　施設管理部",
             "両資料の工期は 2027-04-01 から 2027-04-30。金額は日本円、税別です。",
             f"稟議書 申請額 {amount * 1_000_000:,} 円",
             f"見積書 集計 F18 {quoted * 1_000_000:,} 円",
@@ -115,9 +126,9 @@ def extras(folder, group):
             demo.inspect(
                 "check", lock, "--results", results, "--out", folder / name, expect=exit_code
             )
-        return "packages と language を開き、各環境や試験で何が確認できたか、その根拠を説明してください。"
+        return "packages.html と language.html の両方を開き、各パッケージや試験で何が確認できたか、その根拠を説明してください。"
     demo.inspect("scan", EXAMPLES / "guide.md", "--out", folder / "guide")
-    return "guide を開き、次に確認すべき点と、どこまで判断できるかを説明してください。"
+    return "guide.md と guide.html の両方を開き、次に確認すべき点と、どこまで判断できるかを説明してください。"
 
 
 def template():

@@ -4,6 +4,7 @@ import json
 import runpy
 import subprocess
 import sys
+from collections import Counter
 from html import unescape
 from pathlib import Path
 
@@ -69,6 +70,7 @@ def test_materials_and_answer_key_separation(kit):
             if task["method"] == "materials":
                 assert names == {"task.txt"}
             elif task["method"] == "extra":
+                assert all(name in raw for name in names - {"task.txt"})
                 assert names == (
                     {"task.txt", "guide.html", "guide.md"}
                     if slot[0] == "B"
@@ -79,12 +81,34 @@ def test_materials_and_answer_key_separation(kit):
                 html = (folder / "report.html").read_text(encoding="utf-8")
                 assert "採点表" not in html
                 data = json.loads(unescape(html.rsplit("<pre>", 1)[1].split("</pre>", 1)[0]))
+                previous = {
+                    record["target"][:12]
+                    for item in data["items"]
+                    for record in item["excluded"]
+                    if record["reason"] == "WRONG_TARGET"
+                }
+                (first,) = previous
+                second = data["target"][:12]
+                assert first != second
+                assert f"第1版　{first}\n第2版　{second}\n今回の検査対象は第2版です。" in raw
                 if slot.startswith("D"):
+                    assert "提出された記録の扱い" in raw
+                    submitted = Counter(
+                        f"{item['id']}　{record['run_id']}　{record['target'][:12]}　成功"
+                        for item in data["items"]
+                        for record in item["accepted"] + item["excluded"]
+                    )
+                    assert (
+                        Counter(line for line in raw.splitlines() if line.startswith("T"))
+                        == submitted
+                    )
                     assert data["coverage"] == {"satisfied": 9, "required": 12}
                     assert data["submitted_successes"] == 12
                     gaps = sorted(i["id"] for i in data["items"] if i["state"] != "satisfied")
                     assert gaps == (["T10", "T11", "T12"] if key == "DA" else ["T04", "T06", "T07"])
                 else:
+                    review = next(i for i in data["items"] if i["id"] == "C05")
+                    assert f"{review['excluded'][0]['record']} 確認済み　対象一式 {first}" in raw
                     assert data["coverage"] == {"satisfied": 3, "required": 5}
                     amount = next(i for i in data["items"] if i["id"] == "C04")
                     assert amount["difference"] == ("2000000" if key == "BA" else "3000000")
