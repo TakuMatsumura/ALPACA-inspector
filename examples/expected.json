@@ -1,0 +1,21 @@
+{
+  "guide": {"reference_line": 12, "placeholder_line": 18, "coverage": null},
+  "booking": {
+    "initial": {"submitted_successes": 12, "coverage": {"satisfied": 9, "required": 12}},
+    "excluded": {"T09": "DUPLICATE", "T10": "WRONG_TARGET", "T11": "WRONG_TARGET"},
+    "missing": ["T10", "T11", "T12"],
+    "rerun": ["T10", "T11"],
+    "recover_first": ["T12"],
+    "final": {"submitted_successes": 15, "coverage": {"satisfied": 12, "required": 12}},
+    "provenance": "unverified",
+    "approval": "pending"
+  },
+  "construction": {
+    "required": ["C01", "C02", "C03", "C04", "C05"],
+    "initial": {"satisfied": ["C01", "C02", "C03"], "mismatch": ["C04"], "missing_evidence": ["C05"]},
+    "difference_jpy": 2000000,
+    "satisfied_after_amount_fix": 4,
+    "satisfied_after_review": 5,
+    "approval": "pending"
+  }
+}
