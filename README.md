@@ -3,7 +3,7 @@
 **今回の対象版で、何を確認できていて、次に何をすべきか。**
 文書1枚からリポジトリまで、手元のファイルと試験記録を読み、静的 HTML と JSON で根拠をたどれる検査 CLI です。Git、CI、ALPACA-FW、LLM は任意です。検査時の外部通信や対象コードの実行は不要です。
 
-Offline document inspection and version-bound pytest evidence checks. Python 3.11+ · MIT · v0.2
+Offline document inspection and version-bound test evidence. Python 3.11+ · MIT · v0.3
 
 ## まず手順書を調べる
 
@@ -19,6 +19,26 @@ vicugna-inspector scan examples/guide.md --out guide-report
 ```
 
 `guide-report/report.html` をブラウザで開きます。12行目の別紙は確認範囲外、18行目の担当者は仮記入候補です。計画がないため充足率は表示しません。[画面例](docs/screenshots/guide.png)
+
+## 同じ試験名を持つパッケージを検査する
+
+```sh
+python examples/monorepo.py monorepo-output
+python examples/actions.py actions-output
+```
+
+毎回、新しい出力先を指定します。どちらも合成データを使い、ネットワーク接続は不要です。2番目のデモだけローカル Git を使います。
+
+| 開くレポート | 確認結果 |
+|---|---|
+| [monorepo-output/packages/report.html](docs/screenshots/monorepo.png) | 同じ `reserve` でも web の成功は api に使えず1/2。api の記録を先に回収 |
+| [monorepo-output/language/report.html](docs/screenshots/node.png) | JavaScript の個別結果は成功1件、失敗1件、未実装の `todo` は判定不能で1/3 |
+| [monorepo-output/deleted/report.html](docs/screenshots/incremental.png) | 別紙を削除すると、共通資料とそれを参照する両パッケージに影響。変更のない見出し位置だけ再利用 |
+| [actions-output/checked/report.html](docs/screenshots/actions.png) | ジョブ情報だけでは0/5。個別結果を加えると1/5。別のコミット、スキップ、旧試行、記録欠落を区別 |
+
+[差分デモ](examples/monorepo/README.md) の変更後4段階で全件検査と比較します。実際の計画では対象版ごとに新しい固定ファイルを作り、`check` に `--previous 前回のreport.json --incremental` を追加します。依存関係が不明な場合は全件を検査します。試験・レビュー記録は毎回照合します。
+
+実際の CI から取得する場合だけ [GitHub Actions の取得コマンド](docs/actions.md) を使います。取得は読み取り専用です。個別試験の結果や試験時のコミットは、実行時の記録を別途用意してください。ジョブが成功しても、その情報だけでは必須試験の成功を確認できません。
 
 ## 工事稟議と見積書を照合する
 
@@ -36,7 +56,7 @@ python examples/construction.py construction-output
 
 税区分や単位が不明な場合は金額の照合を保留します。数式の保存値、変更履歴、PDF の画像ページも自動で成功にしません。詳しくは [業務文書の規則](docs/business.md) と [レビュー記録](docs/reviews.md) を参照してください。
 
-**v0.1 から更新する場合**　判定規則版が 0.2.0 になりました。既存の固定ファイルと結果を保存し、別名で計画を再固定してください。旧版の記録を新しい計画に付け替えないでください。
+**v0.1・v0.2 から更新する場合**　判定規則版が 0.3.0 になりました。既存の固定ファイルと結果を保存し、別名で計画を再固定してください。旧版の記録を新しい計画に付け替えないでください。
 
 ## 成功記録が12件あるのに、なぜ9/12なのか
 
@@ -91,6 +111,8 @@ vicugna-inspector check plan.lock.json --out result
 ## ドキュメント
 
 [設計判断](docs/architecture.md) · [対象と制限](docs/scope.md) · [計画・比較](docs/plans.md) · [文書規則と対応表](docs/rules.md) · [試験記録の形式](docs/evidence.md) · [合成例の期待値](docs/fixtures.md) · [v0.1 受入記録](docs/validation.md) · [v0.2 の進捗と受入記録](docs/v02-acceptance.md) · [開発参加](CONTRIBUTING.md)
+
+[v0.3 の進捗と受入記録](docs/v03-acceptance.md) · [パッケージと差分検査](docs/impact.md) · [汎用試験結果 JSON](docs/results.md) · [GitHub Actions](docs/actions.md)
 
 日本語・英語の UTF-8 文書を扱います。Markdown、TXT、JSON、YAML と pytest JUnit XML の対応範囲は上記の仕様を参照してください。[CSV・XLSX](docs/tables.md) と [DOCX・テキスト PDF](docs/prose.md) は限定読取に対応します。原本は [00_input](00_input/README.md) に保存しています。
 

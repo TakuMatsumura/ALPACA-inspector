@@ -27,3 +27,5 @@ python -m build
 `dist` 内の wheel と sdist を展開し、LICENSE と NOTICE.md の全文、CLI 登録、CSS を確認します。新しい仮想環境に wheel を入れ、別のディレクトリから `vicugna-inspector --version` とデモを再実行します。リリースの判断は [進捗表](docs/validation.md) で作業・受入結果と分けて管理します。
 
 v0.2 では `python examples/construction.py construction-output` も確認します。合成文書の検証には [工事稟議の期待値](docs/v02-acceptance.md) を使います。出力先は毎回新規に指定してください。
+
+v0.3 では `python examples/monorepo.py monorepo-output` と `python examples/actions.py actions-output` を実行し、[A21〜A25 の期待値](docs/v03-acceptance.md) と照合します。前者の再生に Node.js は不要です。後者には Git が必要です。どちらも GitHub の認証やワークフローの変更を必要としません。

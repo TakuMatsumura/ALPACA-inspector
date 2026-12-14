@@ -8,3 +8,5 @@ dist/
 demo-output/
 guide-report/
 construction-output/
+monorepo-output/
+actions-output/
