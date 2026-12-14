@@ -3,7 +3,7 @@
 **今回の対象版で、何を確認できていて、次に何をすべきか。**
 文書1枚からリポジトリまで、手元のファイルと試験記録を読み、静的 HTML と JSON で根拠をたどれる検査 CLI です。Git、CI、ALPACA-FW、LLM は任意です。検査時の外部通信や対象コードの実行は不要です。
 
-Offline document inspection and version-bound test evidence. Python 3.11+ · MIT · v0.3
+Offline document inspection and version-bound test evidence. Python 3.11+ · MIT · v0.4 開発版（公開βの判断は保留中）
 
 ## まず手順書を調べる
 
@@ -56,7 +56,7 @@ python examples/construction.py construction-output
 
 税区分や単位が不明な場合は金額の照合を保留します。数式の保存値、変更履歴、PDF の画像ページも自動で成功にしません。詳しくは [業務文書の規則](docs/business.md) と [レビュー記録](docs/reviews.md) を参照してください。
 
-**v0.1・v0.2 から更新する場合**　判定規則版が 0.3.0 になりました。既存の固定ファイルと結果を保存し、別名で計画を再固定してください。旧版の記録を新しい計画に付け替えないでください。
+**v0.3 以前から更新する場合**　判定規則版が 0.4.0 になりました。既存の固定ファイルと結果を保存し、別名で計画を再固定してください。旧版の記録を新しい計画に付け替えないでください。
 
 ## 成功記録が12件あるのに、なぜ9/12なのか
 
@@ -107,6 +107,14 @@ vicugna-inspector check plan.lock.json --out result
 | 1 | 適用必須項目に未充足あり |
 | 2 | 版変更、入力不備、適用保留、必須の判定不能などで検査未完了 |
 | 3 | 内部異常 |
+
+## v0.4 で追加した使い方
+
+- 別のツールの結果を読み込むには、[拡張用スキーマと変換例](docs/extensions.md) を参照してください。`python examples/extensions.py extension-demo` で合成データの変換から 1/1 の照合まで実行できます。
+- 大きなレポートの再検査には [比較用索引](docs/impact.md#v04-の比較用索引) を使えます。初回の `check` に `--save-baseline` を付け、次回は `--previous 前回の出力先/baseline.json --incremental` を指定します。
+- 未処理の理由は [読取上限](docs/safety.md) で確認できます。通常版のレポートや索引には検査対象の情報が含まれます。外部に渡す前に [共有版の範囲](docs/output-safety.md) を確認してください。
+
+[受入結果と公開判断](docs/v04-acceptance.md) · [性能測定](docs/performance.md) · [再現性](docs/reproducibility.md) · [初見利用の検証手順](docs/usability.md) · [名称・配布の確認](docs/distribution-review.md)
 
 ## ドキュメント
 
