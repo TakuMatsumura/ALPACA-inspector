@@ -236,7 +236,7 @@ def test_a24_offline_demo(tmp_path):
     assert all(code in html for row in reasons for code in row)
 
 
-@pytest.mark.parametrize("failure", ["failure", "error"])
+@pytest.mark.parametrize("failure", ["failure", "error", "unknown"])
 def test_a24_failed_job_retains_confirmed_individual_failures(tmp_path, run, failure):
     other = deepcopy(run)
     job = other["jobs"][0]
@@ -247,8 +247,14 @@ def test_a24_failed_job_retains_confirmed_individual_failures(tmp_path, run, fai
     capture["results"]["results"][0]["result"] = failure
     for stage in (other, job, job["steps"][0]):
         stage["conclusion"] = "failure"
-    assert decision(load(tmp_path, run, other)[0])["state"] == "review"
-    assert decision(load(tmp_path, other)[0])["state"] == "mismatch"
+    combined = decision(load(tmp_path, run, other)[0])
+    isolated = decision(load(tmp_path, other)[0])
+    if failure == "unknown":
+        assert combined["state"] == isolated["state"] == "indeterminate"
+        assert "UNKNOWN_RESULT" in combined["reasons"]
+    else:
+        assert combined["state"] == "review"
+        assert isolated["state"] == "mismatch"
     capture["tested_sha"] = HEAD
     assert decision(load(tmp_path, run, other)[0])["state"] == "satisfied"
     assert decision(load(tmp_path, other)[0])["reasons"] == ["CI_WRONG_SHA"]

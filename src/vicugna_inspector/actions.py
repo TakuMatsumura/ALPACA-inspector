@@ -386,8 +386,10 @@ def load(paths: list[Path], manifest: dict, plan: dict, *, root: Path | None = N
                         step=capture["step"],
                         source=f"github:{key[0]}:{job['id']}:{entry['source']}",
                     )
-                    negative = entry["result"] in {"failure", "error"}
-                    if reason and not (reason == "CI_FAILED" and negative):
+                    # Confirmed failures and unfamiliar statuses must remain
+                    # visible to conflict resolution even in a failed job.
+                    retain = reason == "CI_FAILED" and entry["result"] not in ("success", "skipped")
+                    if reason and not retain:
                         entry["ci_reason"] = reason
                     budget -= len(json.dumps(entry))
                     _require(budget >= 0)
