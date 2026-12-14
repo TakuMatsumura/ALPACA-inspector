@@ -50,6 +50,8 @@ aside {
 .scope > div { font-size: .91rem; margin-top: .6rem; color: var(--muted) }
 .scope b { color: var(--ink); padding-left: .25rem }
 .scope summary, .scope li { font-size: .88rem }
+.warning { color: #7f4209; background: #fff5e6; padding: .6rem .8rem; border-radius: 6px }
+.warning b { color: inherit; padding: 0 }
 .jobs details { padding: .36rem 0 }
 .jobs p { margin: .44rem 0 }
 .impact > div { gap: .45rem .9rem }
