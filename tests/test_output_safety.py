@@ -6,6 +6,7 @@ import json
 import re
 import shutil
 import socket
+import sys
 import tempfile
 from html import unescape
 from html.parser import HTMLParser
@@ -196,6 +197,34 @@ def test_large_histories_stream_without_losing_records_or_markup_safety():
     assert unescape(page.rsplit("<pre>", 1)[1].split("</pre>")[0]) == expected
 
 
+def _check_demos(browser, directories):
+    """Only pass trusted, locally generated demo directories."""
+    for directory in directories:
+        files = sorted(Path(directory).rglob("report.html"))
+        if not files:
+            raise ValueError(f"No demo output in {directory}")
+        for file in files:
+            # Isolate style hashes. Replacing HTML in one document accumulates CSPs.
+            page = browser.new_page(locale="ja-JP", offline=True, service_workers="block")
+            requests = []
+            page.on("request", lambda req, seen=requests: seen.append(req.url))
+            page.set_content(file.read_text(encoding="utf-8"))
+            assert page.evaluate("document.styleSheets.length") == 1, file
+            expected = json.loads(file.with_suffix(".json").read_text(encoding="utf-8"))
+            assert json.loads(page.locator("pre").last.text_content()) == expected, file
+            if (coverage := expected["coverage"]) is not None:
+                assert page.locator(".score").inner_text() == (
+                    f"{coverage['satisfied']}/{coverage['required']}"
+                ), file
+            page.evaluate("document.querySelectorAll('details').forEach(e=>e.open=true)")
+            for width in (320, 360, 375, 768, 1280):
+                page.set_viewport_size({"width": width, "height": 1080})
+                assert page.evaluate("document.documentElement.scrollWidth") == width, (file, width)
+            assert not requests, file
+            page.close()
+        print(f"{directory}: {len(files)} HTML/JSON pairs, 5 widths, no page requests")
+
+
 def _browser():
     """Optional developer check with installed Playwright and Chromium. Never downloads a browser."""
     from playwright.sync_api import sync_playwright
@@ -226,6 +255,7 @@ def _browser():
                 assert CANARY not in page.content()
             print(f"{mode}: 0 page requests, no embedded script executed")
             context.close()
+        _check_demos(browser, sys.argv[1:])
         browser.close()
 
 
