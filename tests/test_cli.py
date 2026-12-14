@@ -180,7 +180,9 @@ def test_init_edit_lock_and_verify_document_example(target, tmp_path, monkeypatc
     assert result["coverage"] == {"satisfied": 1, "required": 2}
     assert result["items"][1]["source"]["line"] == 1
     assert result["approval"] == {"state": "unknown"}
-    assert result["manifest"]["counts"]["unsupported"] == 1
+    # Synthetic bytes have a .pdf extension but are not a readable PDF.
+    assert result["manifest"]["counts"]["partial"] == 1
+    assert result["manifest"]["files"][0]["reason"] == "INVALID_DATA"
 
 
 @pytest.mark.parametrize("change", ["mapping", "plan", "lock", "checksum", "traces"])
