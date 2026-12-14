@@ -234,12 +234,17 @@ def test_shallow_merge_keeps_real_parent_order(tmp_path, git_repo):
     git("checkout", "-q", "-")
     git("merge", "--no-ff", "-qm", "merge\n\nparent ignored-message-text", "candidate")
     shallow = tmp_path / "shallow"
-    git("clone", "-q", "--depth=1", repo.as_uri(), str(shallow))
+    # A new clone does not inherit the source repository's local autocrlf.
+    git("clone", "-q", "-c", "core.autocrlf=false", "--depth=1", repo.as_uri(), str(shallow))
     assert (shallow / ".git/shallow").is_file()
     info = sources.discover(shallow)[0]["git"]
     assert info["commit"] == git("rev-parse", "HEAD")
     assert info["parents"] == [base, candidate]
     assert info["dirty"] is False
+    (shallow / "run.sh").write_bytes(b"echo example\r\n")
+    changed = sources.discover(shallow)[0]["git"]
+    assert changed["dirty"] is True
+    assert changed["changes"] == {"run.sh": "modified"}
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX owner execute bit")
