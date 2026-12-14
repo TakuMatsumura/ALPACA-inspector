@@ -8,18 +8,27 @@ import shutil
 import stat
 import subprocess
 import time
+from contextlib import contextmanager
 from importlib.metadata import version
 from itertools import islice
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
-from .readers import AnalysisLimitError, load_data, text_facts
+from .readers import (
+    ActiveContentError,
+    AnalysisLimitError,
+    ExpansionLimitError,
+    load_data,
+    text_facts,
+)
 
-_READER = f"0.3.0/PyYAML-{version('PyYAML')}/pypdf-{version('pypdf')}"
+_READER = f"0.4.0/PyYAML-{version('PyYAML')}/pypdf-{version('pypdf')}"
 _MAX_FILES = 25_000
 _MAX_BYTES = 256 * 1024 * 1024
 _MAX_DOCUMENT = 8 * 1024 * 1024
 _MAX_SECONDS = 90
+_MAX_MEMORY = 384 * 1024 * 1024
+_MAX_DETAILS = 250_000
 _STATES = ("parsed", "partial", "unsupported", "unreadable", "excluded", "missing")
 
 
@@ -136,7 +145,13 @@ def _business_file(path, raw, digest, documents, ext):
         from .prose import read
     try:
         rows = read(raw, ext)
-    except (ValueError, RecursionError, OverflowError):
+    except ExpansionLimitError:
+        return _entry(path, "partial", "EXPANSION_LIMIT", len(raw), digest)
+    except ActiveContentError:
+        return _entry(path, "partial", "ACTIVE_CONTENT", len(raw), digest)
+    except (AnalysisLimitError, RecursionError, OverflowError):
+        return _entry(path, "partial", "ANALYSIS_LIMIT", len(raw), digest)
+    except ValueError:
         return _entry(path, "partial", "INVALID_DATA", len(raw), digest)
     documents[path] = rows
     issues = [
@@ -189,6 +204,8 @@ def _analyze(path, raw, digest, documents, findings):
         return _entry(path, "partial", "INVALID_UTF8", len(raw), digest)
     except AnalysisLimitError:
         return _entry(path, "partial", "ANALYSIS_LIMIT", len(raw), digest)
+    except ActiveContentError:
+        return _entry(path, "partial", "ACTIVE_CONTENT", len(raw), digest)
     except ValueError:
         return _entry(path, "partial", "INVALID_DATA", len(raw), digest)
 
@@ -221,6 +238,65 @@ def target_digest(manifest):
     return hashlib.sha256(payload).hexdigest()
 
 
+def _retained(value):
+    """Deterministic conservative accounting for retained JSON-shaped reader data."""
+    if isinstance(value, str):
+        return 80 + len(value) * (1 if value.isascii() else 4)
+    if isinstance(value, list):
+        return 64 + 16 * len(value) + sum(map(_retained, value))
+    if isinstance(value, dict):
+        return (
+            128 + 64 * len(value) + sum(map(_retained, value)) + sum(map(_retained, value.values()))
+        )
+    return 32
+
+
+@contextmanager
+def _directory(base, folder):
+    """On POSIX, open each component relative to its parent, refusing links."""
+    if not (os.open in os.supports_dir_fd and os.scandir in os.supports_fd):
+        if folder.resolve() != base.resolve() / folder.relative_to(base):
+            raise OSError("Directory changed during inspection")
+        yield folder
+        return
+    flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+    fd = os.open(base, flags)
+    try:
+        for part in folder.relative_to(base).parts:
+            child = os.open(part, flags, dir_fd=fd)
+            os.close(fd)
+            fd = child
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def _read_regular(base, file, expected, root_fd):
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    if isinstance(root_fd, int):
+        fd = os.open(file.name, flags, dir_fd=root_fd)
+    else:
+        with _directory(base, file.parent) as parent:
+            if isinstance(parent, int):
+                fd = os.open(file.name, flags, dir_fd=parent)
+            else:
+                fd = os.open(file, flags | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as stream:
+        current = os.fstat(fd)
+        if not stat.S_ISREG(current.st_mode) or not os.path.samestat(current, expected):
+            return None
+        raw = stream.read(expected.st_size + 1)
+        after = os.fstat(fd)
+        if len(raw) != expected.st_size or after.st_mtime_ns != expected.st_mtime_ns:
+            return None
+        return raw
+
+
+def _display(path):
+    # POSIX surrogate escapes cannot be serialized as UTF-8. Mark them unreadable.
+    return path.encode("utf-8", "backslashreplace").decode("utf-8")
+
+
 def discover(root: Path, include: list[str] | None = None, exclude: list[str] | None = None):
     """Return a serializable manifest and separate in-memory documents by logical path."""
     root = Path(root)
@@ -237,11 +313,12 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
     wanted = set(include or [])
     parents = {directory for path in wanted for directory in _parents(path)}
     ignored = set(exclude)
+    deadline = time.monotonic() + _MAX_SECONDS
     git, tracked = _git_snapshot(base)
     documents, findings, entries = {}, [], {}
     changes, executables = {}, []
-    deadline = time.monotonic() + _MAX_SECONDS
     remaining = _MAX_BYTES
+    memory, details = _MAX_MEMORY, _MAX_DETAILS
 
     def selected(path):
         return (
@@ -255,21 +332,22 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
     folders = set()
     budget = _MAX_FILES
 
-    def schedule(folder):
+    def schedule(folder, path):
         nonlocal budget
-        path = folder.relative_to(base).as_posix()
-        with os.scandir(folder) as children:
-            files = [Path(item.path) for item in islice(children, budget + 1)]
+        with _directory(base, folder) as directory, os.scandir(directory) as children:
+            files = [item.name for item in islice(children, budget + 1)]
         if len(files) > budget:
             entries[path] = _entry(path, "unreadable", "SCAN_LIMIT")
         else:
             budget -= len(files)
-            pending.extend(sorted(files, key=lambda f: f.name, reverse=True))
+            prefix = "" if path == "." else path + "/"
+            pending.extend((folder / name, prefix + name) for name in sorted(files, reverse=True))
             folders.add(path)
 
-    def visit(file):
-        nonlocal remaining
-        path = file.relative_to(base).as_posix()
+    def visit(file, path):
+        nonlocal remaining, memory, details
+        if _display(path) != path:
+            return _entry(_display(path), "unreadable", "INVALID_PATH")
         try:
             attrs = file.lstat()
             if file.name.lower() == ".git":
@@ -282,15 +360,14 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
             if stat.S_ISLNK(attrs.st_mode) or getattr(attrs, "st_reparse_tag", 0):
                 return _entry(path, "excluded", "LINK")
             if directory:
-                schedule(file)
+                schedule(file, path)
                 return None
             if not stat.S_ISREG(attrs.st_mode):
                 return _entry(path, "excluded", "SPECIAL_FILE")
             if attrs.st_size > remaining:
                 return _entry(path, "unreadable", "BYTE_LIMIT", attrs.st_size)
-            with file.open("rb") as stream:
-                raw = stream.read(attrs.st_size + 1)
-            if len(raw) != attrs.st_size:
+            raw = _read_regular(base, file, attrs, root_fd if "/" not in path else None)
+            if raw is None:
                 return _entry(path, "unreadable", "CHANGED_DURING_READ")
             remaining -= len(raw)
             digest = hashlib.sha256(raw).hexdigest()
@@ -311,21 +388,45 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
                     mode_changed = git["filemode"] and (mode == b"100755") != executable
                     if mode_changed or mode == b"120000" or oid != blob.hexdigest():
                         changes[path] = "modified"
-            return _analyze(path, raw, digest, documents, findings)
+            start = len(findings)
+            info = _analyze(path, raw, digest, documents, findings)
+            new = findings[start:]
+            size = _retained(documents.get(path)) + _retained(info) + _retained(new)
+            count = len(new) + len(info.get("headings", ())) + len(info.get("issues", ()))
+            if size > memory or count > details:
+                documents.pop(path, None)
+                del findings[start:]
+                reason = "MEMORY_LIMIT" if size > memory else "ANALYSIS_LIMIT"
+                return _entry(path, "partial", reason, len(raw), digest)
+            memory -= size
+            details -= count
+            return info
         except OSError:
             return _entry(path, "unreadable", "READ_ERROR")
 
-    if single:
-        pending.append(root)
-    else:
-        schedule(base)
-    while pending:
-        if time.monotonic() > deadline:
-            entries["."] = _entry(".", "unreadable", "SCAN_LIMIT")
-            break
-        item = visit(pending.pop())
-        if item:
-            entries[item["path"]] = item
+    # Keep the root descriptor open for direct children. Relative names come
+    # only from scandir, avoiding path resolution and reopened parents per file.
+    with _directory(base, base) as root_fd:
+        if single:
+            pending.append((root, single))
+        else:
+            schedule(base, ".")
+        while pending:
+            if time.monotonic() > deadline:
+                for _, path in pending:
+                    path = _display(path)
+                    entries[path] = _entry(path, "unreadable", "TIME_LIMIT")
+                break
+            file, path = pending.pop()
+            start = len(findings)
+            item = visit(file, path)
+            if time.monotonic() > deadline:
+                path = _display(path)
+                documents.pop(path, None)
+                del findings[start:]
+                item = _entry(path, "unreadable", "TIME_LIMIT")
+            if item:
+                entries[item["path"]] = item
 
     excluded = {k for k, v in entries.items() if v["status"] in {"excluded", "unreadable"}}
     if git:
@@ -358,7 +459,12 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
 
     files = [entries[k] for k in sorted(entries)]
     counts = {state: sum(f["status"] == state for f in files) for state in _STATES}
-    scope = {"include": include, "exclude": exclude, "single": single, "git": git}
+    scope = {
+        "include": include,
+        "exclude": exclude,
+        "single": _display(single) if single else None,
+        "git": git,
+    }
     target = None if counts["unreadable"] else target_digest({**scope, "files": files})
     return {
         **scope,
