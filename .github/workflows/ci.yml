@@ -32,6 +32,7 @@ jobs:
       - run: vicugna-inspector --version
       - run: python -m pytest -q --junitxml=results.xml
       - run: python examples/demo.py demo-output
+      - run: python examples/construction.py construction-output
       - if: runner.os == 'Linux'
         run: |
           ruff check src tests examples
