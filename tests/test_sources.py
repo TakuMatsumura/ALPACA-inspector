@@ -202,3 +202,87 @@ def test_markdown_comments_and_indented_samples_do_not_supply_evidence():
     assert headings == []
     assert findings == [{"path": "guide.md", "line": 7, "kind": "placeholder"}]
     assert [line for _, line in readers.visible_lines(text, True) if line] == ["Owner: TBD"]
+
+
+@pytest.fixture
+def git_repo(tmp_path):
+    if not shutil.which("git"):
+        pytest.skip("requires Git")
+    repo = tmp_path / "repo"
+    repo.mkdir()
+
+    def git(*args):
+        return subprocess.check_output(["git", *args], cwd=repo).decode().strip()
+
+    git("init", "-q")
+    git("config", "user.name", "Example")
+    git("config", "user.email", "example@example.org")
+    git("config", "core.autocrlf", "false")
+    (repo / "run.sh").write_bytes(b"echo example\n")
+    git("add", "run.sh")
+    git("commit", "-qm", "initial")
+    return repo, git
+
+
+def test_shallow_merge_keeps_real_parent_order(tmp_path, git_repo):
+    repo, git = git_repo
+    base = git("rev-parse", "HEAD")
+    assert sources.discover(repo)[0]["git"]["parents"] == []
+    git("checkout", "-qb", "candidate")
+    git("commit", "--allow-empty", "-qm", "new version")
+    candidate = git("rev-parse", "HEAD")
+    git("checkout", "-q", "-")
+    git("merge", "--no-ff", "-qm", "merge\n\nparent ignored-message-text", "candidate")
+    shallow = tmp_path / "shallow"
+    git("clone", "-q", "--depth=1", repo.as_uri(), str(shallow))
+    assert (shallow / ".git/shallow").is_file()
+    info = sources.discover(shallow)[0]["git"]
+    assert info["commit"] == git("rev-parse", "HEAD")
+    assert info["parents"] == [base, candidate]
+    assert info["dirty"] is False
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX owner execute bit")
+def test_git_executable_mode_changes_invalidate_lock(tmp_path, git_repo):
+    from vicugna_inspector import plans
+
+    repo, git = git_repo
+    git("config", "core.filemode", "true")
+    script = repo / "run.sh"
+    draft = tmp_path / "plan.json"
+    draft.write_text(
+        json.dumps({"schema": plans.PLAN, "root": "repo", "checks": [], "id": "mode"}),
+        encoding="utf-8",
+    )
+    initial = plans.freeze(draft, tmp_path / "lock.json")
+    script.chmod(0o755)
+    changed = sources.discover(repo)[0]
+    assert changed["target"] != initial["target"]
+    assert changed["git"]["dirty"]
+    assert changed["git"]["changes"] == {"run.sh": "modified"}
+    assert changed["git"]["executables"] == ["run.sh"]
+    # The mode must still distinguish targets when an edit already sets the dirty flag.
+    script.write_bytes(b"echo changed\n")
+    edited = sources.discover(repo)[0]
+    script.chmod(0o644)
+    assert sources.discover(repo)[0]["target"] != edited["target"]
+    git("config", "core.filemode", "false")
+    script.write_bytes(b"echo example\n")
+    ignored = sources.discover(repo)[0]
+    script.chmod(0o755)
+    assert sources.discover(repo)[0] == ignored
+    assert not ignored["git"]["dirty"]
+
+
+def test_git_tracked_file_replaced_by_symlink_is_not_clean(git_repo):
+    repo, _ = git_repo
+    path = repo / "run.sh"
+    path.unlink()
+    try:
+        path.symlink_to("absent")
+    except OSError as error:
+        pytest.skip(f"No symlink support: {error}")
+    manifest, documents = sources.discover(repo)
+    assert manifest["git"]["dirty"]
+    assert manifest["git"]["changes"] == {"run.sh": "modified"}
+    assert "run.sh" not in documents

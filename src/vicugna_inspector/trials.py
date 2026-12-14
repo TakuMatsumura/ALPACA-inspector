@@ -3,6 +3,8 @@
 import json
 from collections import Counter, defaultdict
 
+_KNOWN = {"success", "failure", "error", "skipped"}
+
 
 def _key(value) -> str:
     # Structural JSON identity matters here: Python would equate True and 1.
@@ -10,7 +12,12 @@ def _key(value) -> str:
 
 
 def _run(record: dict) -> tuple:
-    return record["source"], record["run_id"]
+    return (
+        record["source"],
+        record["run_id"],
+        record.get("format", "pytest"),
+        record.get("ci_job", ""),
+    )
 
 
 def _suite(record: dict) -> tuple:
@@ -18,10 +25,21 @@ def _suite(record: dict) -> tuple:
 
 
 def _mismatch(check: dict, record: dict, target: str, plan_hash: str) -> str | None:
+    if record.get("ci_reason"):
+        return record["ci_reason"]
+    if record.get("format", "pytest") != check.get("format", "pytest"):
+        return "WRONG_FORMAT"
+    if "ci_job" in check:
+        if "ci_job" not in record:
+            return "CI_REQUIRED"
+        if record["ci_job"] != check["ci_job"]:
+            return "WRONG_JOB"
     if record["target"] != target:
         return "WRONG_TARGET"
     if record["plan_hash"] != plan_hash:
         return "WRONG_PLAN"
+    if "language" in check and record.get("language") != check["language"]:
+        return "WRONG_LANGUAGE"
     if record["scope"] != check.get("scope", "."):
         return "WRONG_SCOPE"
     if record["environment"] != check.get("environment", "default"):
@@ -36,7 +54,7 @@ def _partition(check, records, target, plan_hash, retry):
     seen = set()
     for record in records:
         reason = _mismatch(check, record, target, plan_hash)
-        identity = (_run(record), record["attempt"], record["result"])
+        identity = (_run(record), record.get("language"), record["attempt"], record["result"])
         if reason:
             excluded.append(dict(record, reason=reason))
         elif identity in seen:
@@ -48,11 +66,11 @@ def _partition(check, records, target, plan_hash, retry):
     if retry == "latest":
         attempts = defaultdict(int)
         for record in eligible:
-            run = _run(record)
+            run = _run(record), record.get("language")
             attempts[run] = max(attempts[run], record["attempt"])
         latest = []
         for record in eligible:
-            if record["attempt"] == attempts[_run(record)]:
+            if record["attempt"] == attempts[_run(record), record.get("language")]:
                 latest.append(record)
             else:
                 excluded.append(dict(record, reason="SUPERSEDED"))
@@ -74,11 +92,24 @@ def _select_suite(batches) -> tuple | None:
 def _decide(check, eligible, excluded, target, execution, selected, require_verified):
     results = {record["result"] for record in eligible}
     conflict = "success" in results and bool({"failure", "error"} & results)
+    unknown = bool(results - _KNOWN)
+    ambiguous = len({r.get("language") for r in eligible}) > 1
+    blockers = []
+    if unknown:
+        blockers.append("UNKNOWN_RESULT")
+    if ambiguous:
+        blockers.append("AMBIGUOUS")
+    if require_verified and eligible:
+        blockers.append("UNVERIFIED")
     accepted = []
     primary = []
     for record in eligible:
-        if require_verified:
+        if record["result"] not in _KNOWN:
+            reason = "UNKNOWN_RESULT"
+        elif require_verified:
             reason = "UNVERIFIED"
+        elif ambiguous or (unknown and record["result"] == "success"):
+            reason = "AMBIGUOUS"
         elif execution == "suite" and _suite(record) != selected:
             reason = "OTHER_RUN"
         elif record["result"] != "success":
@@ -91,9 +122,9 @@ def _decide(check, eligible, excluded, target, execution, selected, require_veri
             continue
         excluded.append(dict(record, reason=reason))
 
-    if require_verified and eligible:
-        state, action = "indeterminate", "verify"
-        primary = ["UNVERIFIED"]
+    if blockers:
+        state, action = "indeterminate", "inspect_source" if unknown or ambiguous else "verify"
+        primary = blockers + primary
     elif conflict:
         state, action = "review", "review"
         primary.insert(0, "CONFLICT")
@@ -114,6 +145,7 @@ def _decide(check, eligible, excluded, target, execution, selected, require_veri
     return {
         "id": check["id"],
         "test": check["test"],
+        **{k: check[k] for k in ("format", "language", "ci_job") if k in check},
         "scope": check.get("scope", "."),
         "parameters": check.get("parameters", {}),
         "environment": check.get("environment", "default"),
@@ -135,21 +167,31 @@ def evaluate(
     execution: str = "individual",
     retry: str = "review",
     require_verified: bool = False,
+    *,
+    unavailable=(),
 ) -> list[dict]:
     """Evaluate the predeclared conditions; a record never creates a new check."""
     if execution not in {"individual", "suite"} or retry not in {"review", "latest"}:
         raise ValueError("Unsupported test policy")
     by_test = defaultdict(list)
     for record in sorted(records, key=_key):
-        if record["result"] not in {"success", "failure", "error", "skipped"}:
+        if record.get("format", "pytest") != "generic" and record["result"] not in _KNOWN:
             raise ValueError("Unsupported test outcome")
         by_test[record["test"]].append(record)
-    batches = [
-        (check, *_partition(check, by_test[check["test"]], target, plan_hash, retry))
-        for check in checks
-    ]
+    batches = []
+    for check in checks:
+        candidates = by_test[check["test"]]
+        if check.get("scope") in unavailable:
+            excluded = [dict(r, reason="PACKAGE_UNAVAILABLE") for r in candidates]
+            batches.append((check, [], excluded))
+        else:
+            batches.append((check, *_partition(check, candidates, target, plan_hash, retry)))
     selected = _select_suite(batches) if execution == "suite" else None
-    return [
-        _decide(check, eligible, excluded, target, execution, selected, require_verified)
-        for check, eligible, excluded in batches
-    ]
+    items = []
+    for check, eligible, excluded in batches:
+        item = _decide(check, eligible, excluded, target, execution, selected, require_verified)
+        if check.get("scope") in unavailable:
+            item.update(state="indeterminate", reasons=["PACKAGE_UNAVAILABLE"])
+            item["next"]["action"] = "inspect_source"
+        items.append(item)
+    return items

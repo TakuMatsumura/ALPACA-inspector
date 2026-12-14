@@ -276,6 +276,52 @@ def evaluate(check: dict, manifest: dict, documents: dict, scope_complete: bool)
                 )
             else:
                 reason = "UNREADABLE"
+    return decide(check, manifest, scope_complete, source, reason)
+
+
+def verify_sources(checks, manifest, affected):
+    """Index current facts once. Prior locations are hints, never trusted verdicts."""
+    files = {f["path"]: f for f in manifest["files"] if f["sha256"] and f["path"] not in affected}
+    headings, links = {}, {}
+    for path, entry in files.items():
+        for heading in entry.get("headings", []):
+            key = path, heading["title"]
+            # Duplicate headings cannot establish a unique location.
+            headings[key] = None if key in headings else heading["line"]
+    for finding in manifest["findings"]:
+        if finding["kind"] == "reference":
+            key = finding["path"], finding["reference"]
+            if finding["status"] == "present":
+                links.setdefault(key, finding["line"])
+            else:
+                links[key] = None
+
+    for check in checks:
+        rule = check["rule"]
+        if rule not in ("file.exists", "heading.exists", "link.exists"):
+            continue
+        source = dict(check["source"]) if "source" in check else {"path": check["path"]}
+        path = source["path"]
+        entry = files.get(path)
+        if not entry:
+            continue
+        source["sha256"] = entry["sha256"]
+        if rule != "file.exists":
+            if entry["status"] != "parsed":
+                continue
+            if rule == "heading.exists":
+                line = headings.get((path, source["heading"]))
+            else:
+                line = links.get((path, source["reference"]))
+            if line is None:
+                continue
+            source["line"] = line
+        yield check, source
+
+
+def decide(check, manifest, scope_complete, source, reason):
+    """Rebuild the decision and evidence against the current version."""
+    path = source["path"]
     if reason is None:
         state = "satisfied"
     elif reason in {"OUT_OF_SCOPE", "UNREADABLE"} or (
@@ -344,10 +390,13 @@ def trace(
     )
     _strings(requirements)
     files = {entry["path"]: entry for entry in manifest["files"]}
-    tests = {c["id"] for c in checks if c["rule"] == "test" and c.get("applicable", True) is True}
+    scopes = {}
+    for check in checks:
+        if check["rule"] == "test" and check.get("applicable", True) is True:
+            scopes.setdefault(check["id"], set()).add(check.get("scope", "."))
     seen = set()
     entries = []
-    fields = {"id", "status", "design", "source", "implementation", "tests"}
+    fields = {"id", "status", "design", "source", "implementation", "tests", "scope"}
     for binding in mapping["bindings"]:
         _require(isinstance(binding, dict) and set(binding) <= fields, "Unknown mapping field")
         identity = _string(binding.get("id"))
@@ -371,9 +420,14 @@ def trace(
             problem = _locate(ref, files, manifest, documents)
             if problem and problem not in reasons:
                 reasons.append(problem)
-        incomplete = (
-            not implementation or not binding["tests"] or not tests.issuperset(binding["tests"])
-        )
+        scope = _string(binding["scope"]) if "scope" in binding else None
+        incomplete = not implementation or not binding["tests"]
+        for test in binding["tests"]:
+            matches = scopes.get(test, set())
+            if not matches or (scope is not None and scope not in matches):
+                incomplete = True
+            elif scope is None and len(matches) > 1 and "AMBIGUOUS" not in reasons:
+                reasons.append("AMBIGUOUS")
         if incomplete and "MISSING_REFERENCE" not in reasons:
             reasons.append("MISSING_REFERENCE")
         if status == "confirmed" and reasons:
