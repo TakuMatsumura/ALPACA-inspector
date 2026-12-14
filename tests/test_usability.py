@@ -93,6 +93,7 @@ def test_materials_and_answer_key_separation(kit):
                 assert f"第1版　{first}\n第2版　{second}\n今回の検査対象は第2版です。" in raw
                 if slot.startswith("D"):
                     assert "提出された記録の扱い" in raw
+                    assert "再試験の要否" in raw and "承認状況と確認先" in raw
                     submitted = Counter(
                         f"{item['id']}　{record['run_id']}　{record['target'][:12]}　成功"
                         for item in data["items"]
@@ -107,6 +108,7 @@ def test_materials_and_answer_key_separation(kit):
                     gaps = sorted(i["id"] for i in data["items"] if i["state"] != "satisfied")
                     assert gaps == (["T10", "T11", "T12"] if key == "DA" else ["T04", "T06", "T07"])
                 else:
+                    assert "決裁状況と確認先" in raw
                     review = next(i for i in data["items"] if i["id"] == "C05")
                     assert f"{review['excluded'][0]['record']} 確認済み　対象一式 {first}" in raw
                     assert data["coverage"] == {"satisfied": 3, "required": 5}
