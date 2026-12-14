@@ -3,6 +3,7 @@
 import json
 import math
 import re
+from decimal import Decimal, InvalidOperation
 
 import yaml
 
@@ -14,6 +15,17 @@ _NUMBER = re.compile(r"-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][-+]?\d+)?", re.ASCII)
 
 class AnalysisLimitError(ValueError):
     """The whole document must remain unevaluated after a reader limit."""
+
+
+def _parse_float(token):
+    # Reject inputs that would silently collapse distinct expected/actual values.
+    value = float(token)
+    try:
+        if not math.isfinite(value) or Decimal(str(value)) != Decimal(token):
+            raise ValueError("Number cannot round-trip without precision loss")
+    except InvalidOperation as error:
+        raise ValueError("Invalid decimal number") from error
+    return value
 
 
 def _mapping(pairs):
@@ -59,7 +71,7 @@ def _yaml_value(node):
         if value == "<<":
             raise ValueError("YAML merge keys are unsupported")
         if _NUMBER.fullmatch(value):
-            return json.loads(value)
+            return json.loads(value, parse_float=_parse_float)
     return value
 
 
@@ -81,7 +93,7 @@ def load_data(text: str, suffix: str):
     """Read JSON or a JSON-compatible subset of YAML without silent key loss."""
     try:
         if suffix.lower().lstrip(".") == "json":
-            result = json.loads(text, object_pairs_hook=_mapping)
+            result = json.loads(text, object_pairs_hook=_mapping, parse_float=_parse_float)
         elif suffix.lower().lstrip(".") in ("yaml", "yml"):
             node = yaml.compose(text, Loader=_Loader)
             if node is None:
@@ -108,21 +120,36 @@ _REFERENCE = re.compile(
 )
 
 
+def _strip_comments(line, in_comment):
+    parts = []
+    while line:
+        if in_comment:
+            _, close, line = line.partition("-->")
+            in_comment = not close
+        else:
+            prefix, start, line = line.partition("<!--")
+            parts.append(prefix)
+            in_comment = bool(start)
+    return "".join(parts), in_comment
+
+
 def visible_lines(text: str, markdown: bool):
-    """Yield 1-based lines, excluding fenced Markdown code samples."""
+    """Yield 1-based lines, excluding Markdown block samples and HTML comments."""
     fence = None
+    in_comment = False
     for number, line in enumerate(text.splitlines(), 1):
         if len(line) > 8192:
             raise AnalysisLimitError("Text line limit exceeded")
         if markdown:
-            if match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line):
+            if not in_comment and (match := re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", line)):
                 if fence is None:
                     fence = match[1]
                 elif match[1].startswith(fence) and not match[2].strip():
                     fence = None
                 continue
-            if fence:
+            if fence or (not in_comment and line.expandtabs(4).startswith("    ")):
                 continue
+            line, in_comment = _strip_comments(line, in_comment)
         yield number, line
 
 

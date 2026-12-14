@@ -134,7 +134,7 @@ def test_a08_retry_requires_prior_policy(tmp_path):
 
 def test_wrong_target_and_plan_failures_do_not_conflict_with_current_duplicate(tmp_path):
     failure = SUCCESS.replace("/>", "><failure/></testcase>")
-    old = submission(tmp_path / "old", failure, target="c" * 64, plan_hash="d" * 64)
+    old = submission(tmp_path / "old", failure, run_id="old", target="c" * 64, plan_hash="d" * 64)
     other = submission(tmp_path / "other", failure, plan_hash="e" * 64)
     current = submission(tmp_path / "current")
     records = load([current, other, old, current])
@@ -223,3 +223,32 @@ def test_suite_keeps_optional_only_results_separate(tmp_path):
     (optional,) = evaluate([check(required=False)], records, TARGET, PLAN, execution="suite")
     assert optional["state"] == "satisfied"
     assert optional["required"] is False
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"target": "d" * 64},
+        {"plan_hash": "e" * 64},
+        {"scope": "other"},
+        {"environment": "mac"},
+        {"parameters": {"days": True}},
+        {"timestamp": "2026-12-15T00:10:00Z"},
+    ],
+)
+def test_a07_same_xml_run_cannot_be_relabelled(tmp_path, change):
+    metadata = {"parameters": {"days": 1}, "environment": "linux"}
+    a = submission(tmp_path / "first", **metadata)
+    b = submission(tmp_path / "second", **(metadata | change))
+    for order in ([a, b], [b, a]):
+        with pytest.raises(ValueError, match="Inconsistent"):
+            load(order)
+
+
+@pytest.mark.parametrize("change", [{"source": "ci"}, {"run_id": "R11"}, {"attempt": 2}])
+def test_a07_distinct_runs_may_have_identical_xml(tmp_path, change):
+    a = submission(tmp_path / "first", environment="mac")
+    b = submission(tmp_path / "second", environment="linux", **change)
+    checks = [check(environment=env) for env in ("mac", "linux")]
+    items = evaluate(checks, load([a, b]), TARGET, PLAN)
+    assert all(item["state"] == "satisfied" for item in items)

@@ -8,6 +8,7 @@ import shutil
 import stat
 import subprocess
 import time
+from itertools import islice
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
@@ -35,15 +36,21 @@ def _paths(values):
     return sorted(set(values))
 
 
+def _parents(path):
+    while "/" in path:
+        path = path.rpartition("/")[0]
+        yield path
+
+
 def _matches(path, paths):
-    return any(path == p or path.startswith(p + "/") for p in paths)
+    return path in paths or any(p in paths for p in _parents(path))
 
 
 def _git_snapshot(base):
     # Avoid 'status' and 'diff': either may run arbitrary configured filters.
     # Never ask Git to retrieve a missing object from a promisor remote.
     git = shutil.which("git")
-    if not git:
+    if not git or Path(git).resolve().is_relative_to(base.resolve()):
         return None, {}
     env = {key: value for key, value in os.environ.items() if not key.startswith("GIT_")}
     env.update(
@@ -155,12 +162,19 @@ def _resolve(finding, files, excluded, selected):
 def discover(root: Path, include: list[str] | None = None, exclude: list[str] | None = None):
     """Return a serializable manifest and separate in-memory documents by logical path."""
     root = Path(root)
-    if root.is_symlink() or not (root.is_file() or root.is_dir()):
+    if (
+        root.is_symlink()
+        or getattr(root.lstat(), "st_reparse_tag", 0)
+        or not (root.is_file() or root.is_dir())
+    ):
         raise ValueError("Expected a regular file or directory")
     single = root.name if root.is_file() else None
     base = root.parent if single else root
     include = _paths(include) if include is not None else None
     exclude = _paths(exclude) if exclude is not None else []
+    wanted = set(include or [])
+    parents = {directory for path in wanted for directory in _parents(path)}
+    ignored = set(exclude)
     git, tracked = _git_snapshot(base)
     documents, findings, entries = {}, [], {}
     changes = {}
@@ -170,10 +184,26 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
     def selected(path):
         return (
             (not single or path == single)
-            and (include is None or _matches(path, include))
-            and not _matches(path, exclude)
+            and (include is None or _matches(path, wanted))
+            and not _matches(path, ignored)
             and ".git" not in path.lower().split("/")
         )
+
+    pending = []
+    folders = set()
+    budget = _MAX_FILES
+
+    def schedule(folder):
+        nonlocal budget
+        path = folder.relative_to(base).as_posix()
+        with os.scandir(folder) as children:
+            files = [Path(item.path) for item in islice(children, budget + 1)]
+        if len(files) > budget:
+            entries[path] = _entry(path, "unreadable", "SCAN_LIMIT")
+        else:
+            budget -= len(files)
+            pending.extend(sorted(files, key=lambda f: f.name, reverse=True))
+            folders.add(path)
 
     def visit(file):
         nonlocal remaining
@@ -182,17 +212,15 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
             attrs = file.lstat()
             if file.name.lower() == ".git":
                 return _entry(path, "excluded", "GIT_METADATA")
-            if _matches(path, exclude):
+            if _matches(path, ignored):
                 return _entry(path, "excluded", "EXCLUDE")
             directory = stat.S_ISDIR(attrs.st_mode)
-            if not selected(path) and not (
-                directory and include and any(p.startswith(path + "/") for p in include)
-            ):
+            if not selected(path) and not (directory and path in parents):
                 return _entry(path, "excluded", "OUT_OF_SCOPE")
             if stat.S_ISLNK(attrs.st_mode) or getattr(attrs, "st_reparse_tag", 0):
                 return _entry(path, "excluded", "LINK")
             if directory:
-                pending.extend(file.iterdir())
+                schedule(file)
                 return None
             if not stat.S_ISREG(attrs.st_mode):
                 return _entry(path, "excluded", "SPECIAL_FILE")
@@ -220,18 +248,19 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
         except OSError:
             return _entry(path, "unreadable", "READ_ERROR")
 
-    pending = [root] if single else list(base.iterdir())
-    seen = 0
+    if single:
+        pending.append(root)
+    else:
+        schedule(base)
     while pending:
-        seen += 1
-        if seen > _MAX_FILES or time.monotonic() > deadline:
+        if time.monotonic() > deadline:
             entries["."] = _entry(".", "unreadable", "SCAN_LIMIT")
             break
         item = visit(pending.pop())
         if item:
             entries[item["path"]] = item
 
-    excluded = [k for k, v in entries.items() if v["status"] in {"excluded", "unreadable"}]
+    excluded = {k for k, v in entries.items() if v["status"] in {"excluded", "unreadable"}}
     if git:
         for path in tracked:
             if selected(path) and not _matches(path, excluded):
@@ -242,7 +271,7 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
         if finding["kind"] == "reference":
             finding["status"] = _resolve(finding, entries, excluded, selected)
     for path in include or []:
-        if path not in entries and not any(p.startswith(path + "/") for p in entries):
+        if path not in entries and path not in folders:
             if not selected(path) or _matches(path, excluded):
                 entries[path] = _entry(path, "excluded", "OUT_OF_SCOPE")
             else:

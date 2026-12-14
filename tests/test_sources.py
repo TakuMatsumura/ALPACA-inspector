@@ -182,3 +182,23 @@ def test_a03_git_changes_without_filters(tmp_path):
     assert moved["git"]["changes"] == {"app.py": "deleted", "other.py": "untracked"}
     assert moved["target"] != changed["target"]
     assert not (tmp_path / "marker").exists()
+
+
+@pytest.mark.parametrize("suffix", [".json", ".yaml"])
+def test_decimal_comparison_cannot_lose_precision(suffix):
+    assert readers.load_data('{"x": 1.0}', suffix) == {"x": 1.0}
+    with pytest.raises(ValueError, match="precision loss"):
+        readers.load_data('{"x": 1.0000000000000000001}', suffix)
+    with pytest.raises(ValueError):
+        readers.load_data('{"x": 1e-1000}', suffix)
+
+
+def test_markdown_comments_and_indented_samples_do_not_supply_evidence():
+    text = (
+        "<!--\nOwner: Alice\n# Policy\n-->\n"
+        "    [sample](sample.pdf)\n\t# Policy\nOwner: <!--example-->TBD\n"
+    )
+    headings, findings = readers.text_facts(text, "guide.md", True)
+    assert headings == []
+    assert findings == [{"path": "guide.md", "line": 7, "kind": "placeholder"}]
+    assert [line for _, line in readers.visible_lines(text, True) if line] == ["Owner: TBD"]

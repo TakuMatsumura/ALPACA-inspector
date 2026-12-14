@@ -140,6 +140,7 @@ def _cases(xml: bytes) -> list[tuple[str, str]]:
 def load(paths: list[Path], *, root: Path | None = None) -> list[dict]:
     """Preserve each submission, including duplicates, for the decision history."""
     records = []
+    contexts = {}
     budget = 64 * 1024 * 1024
     for path in paths:
         try:
@@ -152,6 +153,11 @@ def load(paths: list[Path], *, root: Path | None = None) -> list[dict]:
             raise ValueError("Unable to read run manifest or XML") from exc
         if hashlib.sha256(xml).hexdigest() != run["sha256"]:
             raise ValueError("JUnit XML SHA-256 mismatch")
+        artifact = (run["source"], run["run_id"], run["attempt"], run["sha256"])
+        # A copy may be renamed, but cannot attest to another environment or version.
+        context = json.dumps({k: v for k, v in run.items() if k != "xml"}, sort_keys=True)
+        if contexts.setdefault(artifact, context) != context:
+            raise ValueError("Inconsistent metadata for the same run artifact")
         cases = _cases(xml)
         # Bound repeated expansion of run metadata across many small test cases.
         budget -= len(xml) + len(cases) * len(json.dumps(run))
