@@ -6,12 +6,12 @@ import os
 from datetime import date
 from pathlib import Path
 
-from . import readers, rules, sources
+from . import impact, readers, rules, sources
 
 PLAN = "vicugna-inspector.plan/v1"
 LOCK = "vicugna-inspector.lock/v1"
 MAPPING = "vicugna-inspector.mapping/v1"
-RULESET = "0.2.0"
+RULESET = "0.3.0"
 
 
 def digest(value):
@@ -69,9 +69,24 @@ def _check(check):
     elif "exception" in check:
         raise ValueError("Exceptions require applicable: false")
     if check["rule"] == "test":
-        classname, _, name = _string(check.get("test")).partition("::")
-        if set(check) - rules.COMMON - {"test"} or not classname.strip() or not name.strip():
-            raise ValueError("Expected test: classname::name")
+        test = _string(check.get("test"))
+        if set(check) - rules.COMMON - {"test", "format", "language", "ci_job"}:
+            raise ValueError("Unknown test condition")
+        if check.get("format", "pytest") == "pytest":
+            classname, _, name = test.partition("::")
+            if (
+                not classname.strip()
+                or not name.strip()
+                or "language" in check
+                or "ci_job" in check
+            ):
+                raise ValueError("Expected pytest test: classname::name")
+        elif check["format"] == "generic":
+            for field in ("language", "ci_job"):
+                if field in check:
+                    _string(check[field])
+        else:
+            raise ValueError("Unsupported test format")
     elif check["rule"] == "review":
         from .reviews import validate as validate_review
 
@@ -108,6 +123,8 @@ def validate(plan):
         "mapping",
         "requirements",
         "change_reason",
+        "packages",
+        "ci",
     }
     if plan.get("schema") != PLAN or set(plan) - allowed:
         raise ValueError("Unsupported plan schema or field")
@@ -127,6 +144,10 @@ def validate(plan):
         raise ValueError("Unsupported execution or retry policy")
     if type(plan.get("checks")) is not list:
         raise ValueError("Provide checks, even if empty")
+    if "ci" in plan:
+        from . import actions
+
+        actions.validate(plan["ci"])
     seen = set()
     tests = set()
     for check in plan["checks"]:
@@ -136,10 +157,13 @@ def validate(plan):
             raise ValueError("Duplicate condition")
         seen.add(digest(key))
         if check["rule"] == "test":
+            if ("ci" in plan) != ("ci_job" in check):
+                raise ValueError("Every CI test needs a generic result and a planned ci_job")
             test_key = digest([check["test"], *key[1:]])
             if test_key in tests:
                 raise ValueError("Ambiguous duplicate test assignment")
             tests.add(test_key)
+    impact.validate(plan)
 
 
 def freeze(source: Path, output: Path):
@@ -177,7 +201,15 @@ def reopen(path: Path):
     if lock.get("schema") != LOCK or checksum != digest(lock) or lock.get("ruleset") != RULESET:
         raise ValueError("Invalid lock or incompatible rules. Run lock again")
     config = {name: lock.get(name) for name in ("plan", "mapping", "ruleset")}
-    expected = {"schema", "source", "plan_hash", "manifest", "target", "traces", *config}
+    expected = {
+        "schema",
+        "source",
+        "plan_hash",
+        "manifest",
+        "target",
+        "traces",
+        *config,
+    }
     if (
         set(lock) != expected
         or digest(config) != lock["plan_hash"]
@@ -200,6 +232,8 @@ def reopen(path: Path):
     if digest({"plan": plan, "mapping": mapping, "ruleset": RULESET}) != lock["plan_hash"]:
         raise ValueError("Plan or mapping changed. Run lock again")
     manifest, documents = sources.discover(root, plan.get("include"), plan.get("exclude"))
+    if manifest["reader"] != lock["manifest"].get("reader"):
+        raise ValueError("Document readers changed. Run lock again")
     if manifest["target"] == lock["target"]:
         traces = rules.trace(
             mapping, plan.get("requirements", []), plan["checks"], manifest, documents

@@ -34,6 +34,28 @@ CHANGES = {
     "resolved": "解消",
     "ongoing": "継続",
     "new": "新規",
+    "reconfirm": "再確認が必要",
+}
+IMPACT = {
+    "added": "追加",
+    "modified": "変更",
+    "deleted": "削除",
+    "moved": "移動",
+    "affected": "影響範囲",
+    "packages": "影響を受けたパッケージ",
+    "reused": "再利用",
+    "rechecked": "再確認",
+}
+IMPACT_REASONS = {
+    "NO_BASELINE": "初回検査",
+    "INVALID_BASELINE": "前回の検査結果を利用できません",
+    "RULESET_CHANGED": "規則版の変更",
+    "READER_CHANGED": "読取方式の変更",
+    "PLAN_CHANGED": "計画・対応表の変更",
+    "SCOPE_CHANGED": "対象範囲の変更",
+    "UNKNOWN_DEPENDENCY": "依存範囲を特定できません",
+    "INCREMENTAL": "変更と参照元を追跡",
+    "FULL_REQUESTED": "全件検査を指定",
 }
 REASONS = {
     "DUPLICATE": "重複",
@@ -84,6 +106,25 @@ REASONS = {
     "WRONG_FILES": "対象ファイルの組み合わせ違い",
     "WRONG_CONTENT": "ファイルの内容ハッシュ違い",
     "REJECTED": "レビューでの指摘",
+    "WRONG_FORMAT": "結果形式違い",
+    "WRONG_LANGUAGE": "試験言語違い",
+    "UNKNOWN_RESULT": "未知の結果",
+    "PACKAGE_UNAVAILABLE": "パッケージ内の対象ファイルなし",
+    "CI_REQUIRED": "CI 由来の個別記録が必要",
+    "WRONG_JOB": "試験ジョブ名違い",
+    "CI_NO_RESULTS": "個別結果なし",
+    "CI_WRONG_SHA": "試験対象コミットの相違",
+    "CI_WRONG_ATTEMPT": "試行番号の相違",
+    "CI_WRONG_RUN": "実行IDの相違",
+    "CI_WRONG_REPOSITORY": "リポジトリの相違",
+    "CI_WRONG_REF": "イベント・参照の相違",
+    "CI_DIRTY": "未コミット変更",
+    "CI_NO_GIT": "Git版不明",
+    "CI_SKIPPED": "スキップ",
+    "CI_CANCELLED": "キャンセル",
+    "CI_INCOMPLETE": "ジョブ・ステップ未完了",
+    "CI_FAILED": "ジョブ・ステップ失敗",
+    "CI_MISSING_STEP": "試験ステップなし",
 }
 ACTIONS = {
     "none": "追加作業なし",
@@ -112,6 +153,22 @@ def _codes(item):
     return list(dict.fromkeys(codes))
 
 
+def _impact_counts(report):
+    data = report.get("impact")
+    if not data:
+        return {}
+    if data.get("reason") == "NO_BASELINE" and not (
+        data.get("packages") or data.get("dependencies") or report.get("ci_jobs")
+    ):
+        return {}
+    return {k: len(data.get(k, [])) for k in IMPACT}
+
+
+def _job_count(jobs):
+    keys = ("repository", "run_id", "attempt", "job_id")
+    return len({tuple(job[k] for k in keys) for job in jobs})
+
+
 def redact(report: dict) -> dict:
     """Construct an allowlisted projection. Never pass through arbitrary nested data."""
     manifest = report["manifest"]
@@ -132,6 +189,10 @@ def redact(report: dict) -> dict:
         result["approval"]["kind"] = "decision"
     for field in ("coverage", "optional_coverage"):
         result[field] = _counts(report.get(field) or {}, ["required", "satisfied"]) or None
+    if counts := _impact_counts(report):
+        result["impact_counts"] = counts
+    if jobs := report.get("ci_jobs"):
+        result["ci_job_count"] = _job_count(jobs)
     if changes := report.get("changes"):
         result["changes"] = {key: len(changes.get(key, [])) for key in CHANGES}
     for n, item in enumerate(report.get("items", []), 1):
@@ -218,13 +279,20 @@ def _summary(report):
 </div>"""
 
 
+def _item_link(index, item):
+    name = _text(item["id"])
+    if item.get("scope", ".") != ".":
+        name += f" / {_text(item['scope'])}"
+    return f'<a href="#item{index}">{name}</a>'
+
+
 def _exclusions(indexed):
     """An excluded record can match more than one condition. List conditions, not totals."""
     groups = {}
     for n, item in indexed:
         records = item.get("excluded", [])
         for reason in dict.fromkeys(r["reason"] for r in records if r.get("result") == "success"):
-            groups.setdefault(reason, []).append(f'<a href="#item{n}">{_text(item["id"])}</a>')
+            groups.setdefault(reason, []).append(_item_link(n, item))
     if not groups:
         return ""
     chips = []
@@ -322,6 +390,77 @@ def _scope(manifest):
     return f'<section class="scope"><h2>読取範囲</h2><div>{chips}</div>{details}</section>'
 
 
+def _impact(report):
+    counts = report.get("impact_counts") or _impact_counts(report)
+    if not counts:
+        return ""
+    data = report.get("impact", {})
+    labels = dict(IMPACT)
+    if data.get("mode") != "incremental":
+        labels["packages"] = "検査対象パッケージ"
+    chips = "".join(
+        f"<span>{label} <b>{_text(counts[k])}</b></span>" for k, label in labels.items()
+    )
+    heading = "検査の影響範囲"
+    details = ""
+    if data:
+        mode = "差分検査" if data["mode"] == "incremental" else "全件検査"
+        reason = data["reason"]
+        heading = f"{mode}　<small>{_text(IMPACT_REASONS.get(reason, reason))}</small>"
+        entries = []
+        for key, label in labels.items():
+            if not (items := data.get(key)):
+                continue
+            if key == "moved":
+                items = [f"{pair['from']} → {pair['to']}" for pair in items]
+            entries.append(f"<dt>{label}</dt><dd>{'、'.join(map(_text, items))}</dd>")
+        if dependencies := data.get("dependencies"):
+            for package, paths in dependencies.items():
+                items = "、".join(map(_text, paths)) or "指定なし"
+                entries.append(f"<dt>共通資料　{_text(package)}</dt><dd>{items}</dd>")
+        if entries:
+            details = (
+                f"<details><summary>対象と依存関係</summary><dl>{''.join(entries)}</dl></details>"
+            )
+    return f'<section class="scope impact"><h2>{heading}</h2><div>{chips}</div>{details}</section>'
+
+
+def _ci(report):
+    jobs = report.get("ci_jobs", [])
+    count = report.get("ci_job_count") or _job_count(jobs)
+    if not count:
+        return ""
+    details = []
+    for job in jobs:
+        head = "PR元" if job["event"] == "pull_request" else "実行元"
+        fields = (
+            ("repository", "リポジトリ"),
+            ("event", "イベント"),
+            ("run_id", "実行ID"),
+            ("job_id", "ジョブID"),
+            ("step", "ステップ"),
+            ("status", "状態"),
+            ("conclusion", "結果"),
+            ("head_sha", head),
+            ("merge_sha", "マージ候補"),
+            ("tested_sha", "試験対象"),
+        )
+        metadata = "".join(
+            f"<dt>{label}</dt><dd>{_text(job[key])}</dd>" for key, label in fields if key in job
+        )
+        reason = job.get("reason", "")
+        step = f"　ステップ {_text(job['step'])}" if "step" in job else ""
+        details.append(
+            f"<details><summary><b>{_text(job['ci_job'])}</b>　試行 {_text(job['attempt'])}"
+            f"{step}　個別結果 {_text(job['records'])}件　{_text(REASONS.get(reason, reason))}</summary>"
+            f"<dl>{metadata}</dl></details>"
+        )
+    return (
+        f'<section class="jobs"><h2>GitHub Actions　{_text(count)}ジョブ</h2>'
+        f"<p>試験対象と個別結果を照合します。ジョブの成功だけでは加算しません。</p>{''.join(details)}</section>"
+    )
+
+
 def _changes(report):
     changes = report.get("changes")
     if not changes:
@@ -329,6 +468,8 @@ def _changes(report):
     heading = "計画の縮小あり" if changes.get("removed") else "前回からの変更"
     rows = []
     for k, label in CHANGES.items():
+        if k == "reconfirm" and not changes.get(k):
+            continue
         value = changes.get(k, [])
         if isinstance(value, list):
             value = "、".join(map(str, value)) or "なし"
@@ -417,6 +558,11 @@ def _actions(indexed):
             codes = _codes(item)
             tags = " ".join(f"why{reasons[c]}" for c in codes)
             reasons_text = "・".join(REASONS.get(c, c) for c in codes)
+            unknown = dict.fromkeys(
+                r["result"] for r in item.get("excluded", []) if r.get("reason") == "UNKNOWN_RESULT"
+            )
+            if unknown:
+                reasons_text += f"（{'、'.join(unknown)}）"
             state = STATES[item["state"]]
             rows.append(
                 f'<li class="role{roles.get(role, "")} {tags}"><div><a href="#item{n}">'
@@ -441,14 +587,19 @@ def _actions(indexed):
 def _traces(report, indexed):
     anchors = {}
     for n, item in indexed:
-        anchors.setdefault(item["id"], []).append(f'<a href="#item{n}">{_text(item["id"])}</a>')
+        if item.get("rule", "test") == "test":
+            for scope in (None, item.get("scope", ".")):
+                anchors.setdefault((item["id"], scope), []).append(_item_link(n, item))
     rows = []
     for trace in report.get("traces", []):
         links = " → ".join(map(_text, trace.get("links") or [trace["id"]]))
         tests = []
+        scope = trace.get("scope")
         for test in trace.get("tests", []):
-            tests.extend(anchors.get(test, [_text(test)]))
+            tests.extend(anchors.get((test, scope), [_text(test)]))
         label = "確定" if trace["status"] == "confirmed" else "未確定"
+        if scope:
+            label += f"　範囲 {_text(scope)}"
         rows.append(f"<li>{label}　{links}　{' ・ '.join(tests)}{_details('対応位置', trace)}</li>")
     unmapped = report.get("unmapped", [])
     count = report.get("unmapped_count", len(unmapped))
@@ -474,7 +625,10 @@ def _records(item):
                 version = _text(record["target"][:12])
                 result = f"{decision}　{role} / {reviewer}　{stamp}　対象版 {version}"
             else:
-                result = captions.get(record.get("result"), "")
+                raw = record.get("result", "")
+                result = _text(captions.get(raw, raw))
+                if record.get("format") == "generic":
+                    result += f"　{_context(record)}　試行 {_text(record['attempt'])}"
             reason = record.get("reason", "")
             message = REASONS.get(reason, reason)
             rows.append(f"<li>{label}　<code>{_text(name)}</code>　{result}　{_text(message)}</li>")
@@ -492,10 +646,16 @@ def _context(item):
     parts = []
     if rule := rules.get(item.get("rule")):
         parts.append(rule)
+    if item.get("format") == "generic":
+        parts.append(f"汎用JSON　{_text(item['test'])}")
+    if language := item.get("language"):
+        parts.append(_text(language))
+    if job := item.get("ci_job"):
+        parts.append(f"ジョブ {_text(job)}")
     if item.get("environment", "default") != "default":
         parts.append(f"環境 {_text(item['environment'])}")
     if item.get("scope", ".") != ".":
-        parts.append(f"範囲 {_text(item['scope'])}")
+        parts.insert(0, f"範囲 {_text(item['scope'])}")
     if item.get("parameters"):
         params = json.dumps(item["parameters"], ensure_ascii=False, sort_keys=True)
         parts.append(f"引数 {_text(params)}")
@@ -549,7 +709,8 @@ def render(report: dict) -> str:
     hint = ""
     if report["status"] not in ("no_plan", "no_items"):
         hint = (
-            "<p><code>check</code> に試験記録は <code>--evidence</code>、レビュー記録は <code>--review</code> で指定できます。"
+            "<p><code>check</code> に試験記録は <code>--evidence</code>、共通 JSON は <code>--results</code>、"
+            "GitHub Actions は <code>--actions</code>、レビュー記録は <code>--review</code> で指定できます。"
             "原本を変更した場合は <code>lock</code> で対象版を固定し直してください。</p>"
         )
     return f"""<!doctype html>
@@ -558,7 +719,7 @@ def render(report: dict) -> str:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vicugna Inspector · 検査結果</title><style>{css}{filters}</style></head>
 <body>{_summary(report)}{_exclusions(indexed)}
-{_scope(report["manifest"])}{_changes(report)}{note}{actions}
+{_scope(report["manifest"])}{_impact(report)}{_ci(report)}{_changes(report)}{note}{actions}
 {_traces(report, indexed)}{_evidence(indexed)}{_findings(report)}
 <section>{hint}{_details("判定データ全文 · JSON", report)}</section>
 <footer>探索や照合の完了は、品質保証や正式承認を意味しません。</footer>

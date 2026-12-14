@@ -50,6 +50,16 @@ aside {
 .scope > div { font-size: .91rem; margin-top: .6rem; color: var(--muted) }
 .scope b { color: var(--ink); padding-left: .25rem }
 .scope summary, .scope li { font-size: .88rem }
+.jobs details { padding: .36rem 0 }
+.jobs p { margin: .44rem 0 }
+.impact > div { gap: .45rem .9rem }
+dl {
+  display: grid; grid-template-columns: minmax(7rem, 13em) 1fr; gap: .4rem 1rem;
+  margin: .7rem auto 0; padding: .8rem 1rem; color: var(--muted);
+  background: #f4f7fb; border-radius: 6px; font-size: .88rem;
+}
+dt { color: var(--ink); font-weight: 600 }
+dd { margin: 0 }
 .tasks { border: none; background: none; box-shadow: none; padding: 0 }
 .tasks .title { margin-bottom: 0 }
 select {
@@ -70,6 +80,7 @@ li, details { font-size: .94rem }
 .rows li + li, details + details { border-top: 1px solid var(--line) }
 .rows li + li { padding-top: .6rem }
 .rows span { color: var(--muted) }
+aside a + a { margin-left: .34rem }
 a { color: #2151a3; font-weight: bold; text-underline-offset: .22em }
 details { padding: .5rem 0; scroll-margin-top: 2rem }
 summary { color: #294c78; cursor: pointer }
@@ -83,6 +94,8 @@ footer { padding: 1.5rem 0 3rem; color: var(--muted); font-size: .86rem }
 @media (max-width: 720px) {
   h1, .title h2 { flex-basis: 100% }
   .summary { display: block }
+  dl { grid-template-columns: 1fr; gap: .15rem }
+  dd + dt { margin-top: .6rem }
   .summary > div, section, article { padding: .9rem 1rem }
   .summary > div + div { border-left: 0; border-top: 1px solid var(--line) }
   .summary > div { gap: .18rem }

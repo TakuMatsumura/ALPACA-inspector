@@ -8,12 +8,14 @@ import shutil
 import stat
 import subprocess
 import time
+from importlib.metadata import version
 from itertools import islice
 from pathlib import Path, PureWindowsPath
 from urllib.parse import unquote, urlsplit
 
 from .readers import AnalysisLimitError, load_data, text_facts
 
+_READER = f"0.3.0/PyYAML-{version('PyYAML')}/pypdf-{version('pypdf')}"
 _MAX_FILES = 25_000
 _MAX_BYTES = 256 * 1024 * 1024
 _MAX_DOCUMENT = 8 * 1024 * 1024
@@ -80,19 +82,39 @@ def _git_snapshot(base):
             repository = origin.strip().split(b"?")[0].split(b"@")[-1]
         except subprocess.CalledProcessError:
             repository = run("rev-parse", "--show-toplevel").strip()
-        blobs = {}
+        blobs, parents = {}, []
+        filemode = (
+            os.name == "posix"
+            and run(
+                "config",
+                "--local",
+                "--no-includes",
+                "--type=bool",
+                "--default",
+                "true",
+                "--get",
+                "core.filemode",
+            ).strip()
+            == b"true"
+        )
         try:
             head = run("rev-parse", "--verify", "HEAD").decode().strip()
         except subprocess.CalledProcessError:
             head = None  # Unborn branch.
         if head:
+            # The raw commit retains its actual parents even at a shallow-clone boundary.
+            headers = run("cat-file", "commit", head).split(b"\n\n", 1)[0].splitlines()
+            parents = [line[7:].decode("ascii") for line in headers if line.startswith(b"parent ")]
             for row in run("ls-tree", "-rz", head, "--", ".").split(b"\0"):
                 if row:
                     attrs, name = row.split(b"\t", 1)
-                    if attrs.split()[1] == b"blob":
-                        blobs[name.decode()] = attrs.split()[2].decode()
+                    mode, kind, digest = attrs.split()
+                    if kind == b"blob":
+                        blobs[name.decode()] = mode, digest.decode()
         return {
             "commit": head,
+            "parents": parents,
+            "filemode": filemode,
             "prefix": prefix,
             "repository": hashlib.sha256(repository).hexdigest(),
         }, blobs
@@ -189,6 +211,16 @@ def _resolve(finding, files, excluded, selected):
     return "present" if path in files else "missing"
 
 
+def target_digest(manifest):
+    """Bind scope and sorted content identities without trusting a report's target claim."""
+    scope = {key: manifest[key] for key in ("include", "exclude", "single", "git")}
+    inventory = sorted(
+        (f["path"], f["sha256"]) for f in manifest["files"] if f["status"] != "excluded"
+    )
+    payload = json.dumps([scope, inventory], sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
 def discover(root: Path, include: list[str] | None = None, exclude: list[str] | None = None):
     """Return a serializable manifest and separate in-memory documents by logical path."""
     root = Path(root)
@@ -207,7 +239,7 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
     ignored = set(exclude)
     git, tracked = _git_snapshot(base)
     documents, findings, entries = {}, [], {}
-    changes = {}
+    changes, executables = {}, []
     deadline = time.monotonic() + _MAX_SECONDS
     remaining = _MAX_BYTES
 
@@ -263,16 +295,21 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
             remaining -= len(raw)
             digest = hashlib.sha256(raw).hexdigest()
             if git:
-                oid = tracked.pop(path, None)
-                if not oid:
+                executable = git["filemode"] and bool(attrs.st_mode & stat.S_IXUSR)
+                if executable:
+                    executables.append(path)
+                tracked_blob = tracked.pop(path, None)
+                if not tracked_blob:
                     changes[path] = "untracked"
                 else:
+                    mode, oid = tracked_blob
                     blob = (
                         hashlib.sha1(usedforsecurity=False) if len(oid) == 40 else hashlib.sha256()
                     )
                     blob.update(f"blob {len(raw)}\0".encode())
                     blob.update(raw)
-                    if oid != blob.hexdigest():
+                    mode_changed = git["filemode"] and (mode == b"100755") != executable
+                    if mode_changed or mode == b"120000" or oid != blob.hexdigest():
                         changes[path] = "modified"
             return _analyze(path, raw, digest, documents, findings)
         except OSError:
@@ -292,10 +329,22 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
 
     excluded = {k for k, v in entries.items() if v["status"] in {"excluded", "unreadable"}}
     if git:
-        for path in tracked:
-            if selected(path) and not _matches(path, excluded):
+        for path, (mode, _) in tracked.items():
+            if not selected(path):
+                continue
+            reason = entries.get(path, {}).get("reason")
+            if reason in ("LINK", "SPECIAL_FILE"):
+                if reason != "LINK" or mode != b"120000":
+                    changes[path] = "modified"
+            elif not _matches(path, excluded) or any(
+                entries.get(p, {}).get("reason") == "LINK" for p in _parents(path)
+            ):
                 changes[path] = "deleted"
-        git.update(dirty=bool(changes), changes=dict(sorted(changes.items())))
+        git.update(
+            dirty=bool(changes),
+            changes=dict(sorted(changes.items())),
+            executables=sorted(executables),
+        )
 
     for finding in findings:
         if finding["kind"] == "reference":
@@ -310,11 +359,11 @@ def discover(root: Path, include: list[str] | None = None, exclude: list[str] | 
     files = [entries[k] for k in sorted(entries)]
     counts = {state: sum(f["status"] == state for f in files) for state in _STATES}
     scope = {"include": include, "exclude": exclude, "single": single, "git": git}
-    inventory = [(f["path"], f["sha256"]) for f in files if f["status"] != "excluded"]
-    payload = json.dumps([scope, inventory], sort_keys=True, separators=(",", ":")).encode()
+    target = None if counts["unreadable"] else target_digest({**scope, "files": files})
     return {
         **scope,
-        "target": None if counts["unreadable"] else hashlib.sha256(payload).hexdigest(),
+        "reader": _READER,
+        "target": target,
         "files": files,
         "counts": counts,
         "findings": sorted(findings, key=lambda item: item["path"]),

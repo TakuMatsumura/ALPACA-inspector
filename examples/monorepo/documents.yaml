@@ -1,0 +1,12 @@
+- id: APPENDIX
+  rule: link.exists
+  source: {path: shared/guide.md, reference: appendix.md}
+- id: WEB
+  rule: link.exists
+  source: {path: apps/web/index.md, reference: ../../shared/guide.md}
+- id: TITLE
+  rule: heading.exists
+  source: {path: shared/guide.md, heading: Shared rules}
+- id: POLICY
+  rule: heading.exists
+  source: {path: policy.md, heading: Safety}

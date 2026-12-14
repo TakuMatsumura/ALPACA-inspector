@@ -1,4 +1,4 @@
-"""Offline command surface. Outputs must be new files outside the target."""
+"""Inspection is offline. Only the separate actions command reads GitHub. Outputs must be new files outside the target."""
 
 import argparse
 import datetime
@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from . import core, evidence, plans, reports, sources
+from . import actions, core, evidence, plans, reports, results, sources
 
 
 def parser():
@@ -17,6 +17,15 @@ def parser():
     )
     cli.add_argument("--version", action="version", version=f"%(prog)s {plans.RULESET}")
     commands = cli.add_subparsers(dest="command", required=True)
+    fetch = commands.add_parser(
+        "actions",
+        help="Fetch GitHub Actions job metadata (read-only, requires gh)",
+        allow_abbrev=False,
+    )
+    fetch.add_argument("repository", metavar="OWNER/REPO")
+    fetch.add_argument("run_id", type=int)
+    fetch.add_argument("--attempt", type=int, required=True)
+    fetch.add_argument("--out", type=Path, required=True, help="New JSON metadata file")
     for name, arg, help_text in [
         ("scan", "target", "Explore a file or directory without a plan"),
         ("init", "target", "Create an editable plan draft"),
@@ -37,6 +46,25 @@ def parser():
         if name == "init":
             sub.add_argument("--profile", choices=["documents", "tests"], default="documents")
         if name == "check":
+            sub.add_argument(
+                "--results",
+                type=Path,
+                action="append",
+                default=[],
+                help="Generic results JSON (repeatable)",
+            )
+            sub.add_argument(
+                "--actions",
+                type=Path,
+                action="append",
+                default=[],
+                help="Offline Actions snapshot with captures (repeatable)",
+            )
+            sub.add_argument(
+                "--incremental",
+                action="store_true",
+                help="Reuse eligible document observations from --previous",
+            )
             sub.add_argument(
                 "--evidence",
                 action="append",
@@ -104,6 +132,13 @@ def _run(args):
         # Validate and create the same canonical path. mkdir on raw a/../b
         # could otherwise create an unrequested directory inside the target.
         args.out = args.out.resolve()
+    if args.command == "actions":
+        if args.out.suffix.lower() != ".json" or args.out.exists():
+            raise ValueError("Choose a new .json snapshot file")
+        snapshot = actions.fetch(args.repository, args.run_id, args.attempt)
+        _write(args.out, _json(snapshot))
+        print(f"run={args.run_id} attempt={args.attempt} jobs={len(snapshot['jobs'])}")
+        return 0
     if args.command == "init":
         _init(args)
         return 0
@@ -119,20 +154,36 @@ def _run(args):
         report = core.scan(sources.discover(root)[0])
     else:
         lock, root, manifest, documents = plans.reopen(args.lock)
-        for path in [*args.evidence, *args.review, args.previous, args.approval]:
+        if args.incremental and not args.previous:
+            raise ValueError("--incremental requires --previous")
+        if "ci" in lock["plan"] and (args.results or args.evidence):
+            raise ValueError("Use --actions to bind test evidence to CI jobs")
+        for path in [
+            *args.evidence,
+            *args.review,
+            *args.results,
+            *args.actions,
+            args.previous,
+            args.approval,
+        ]:
             if path:
                 plans.outside(path, root)
         from . import reviews
 
+        records, jobs = actions.load(args.actions, manifest, lock["plan"], root=root)
+        records.extend(evidence.load(args.evidence, root=root))
+        records.extend(results.load(args.results))
         report = core.check(
             lock,
             manifest,
             documents,
-            evidence.load(args.evidence, root=root),
+            records,
             plans.read(args.approval) if args.approval else None,
             plans.read(args.previous) if args.previous else None,
             datetime.datetime.now(datetime.UTC).date(),
             review_records=reviews.load(args.review),
+            incremental=args.incremental,
+            ci_jobs=jobs,
         )
     code = core.exit_code(report)
     if args.shared:
