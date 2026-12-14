@@ -32,5 +32,5 @@ Inspector は検査対象のコードを実行しない。サンプルアプリ�
 
 ```sh
 cd examples/booking-demo/target
-python -B -m pytest --rootdir=. -p no:cacheprovider -q
+python -B -m pytest --rootdir=. -p no:cacheprovider -q test_booking.py
 ```
