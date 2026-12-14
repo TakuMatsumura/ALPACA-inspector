@@ -69,7 +69,8 @@ def _check(check):
     elif "exception" in check:
         raise ValueError("Exceptions require applicable: false")
     if check["rule"] == "test":
-        if set(check) - rules.COMMON - {"test"} or "::" not in _string(check.get("test")):
+        classname, _, name = _string(check.get("test")).partition("::")
+        if set(check) - rules.COMMON - {"test"} or not classname.strip() or not name.strip():
             raise ValueError("Expected test: classname::name")
     else:
         rules.validate(check)

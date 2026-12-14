@@ -257,3 +257,31 @@ def test_output_parent_traversal_does_not_create_directories_inside_target(targe
     run("scan", target, "--out", target / "created" / ".." / ".." / "outside")
     assert (tmp_path / "outside/report.json").is_file()
     assert not (target / "created").exists()
+
+
+def test_relaxing_suite_policy_keeps_old_obligation(target, tmp_path):
+    checks = [{"id": "T", "rule": "test", "test": "module::case"}]
+    check(lock(target, checks, execution="suite"), code=1)
+    result = check(
+        lock(target, checks, name="relaxed"),
+        "--previous",
+        tmp_path / "report/report.json",
+        code=1,
+        name="second",
+    )
+    assert result["changes"]["retired"] == ["T"]
+    assert result["changes"]["new"] == ["T"]
+    assert not result["changes"]["resolved"]
+
+
+@pytest.mark.parametrize("value", ["module::", "::name", "missing"])
+def test_test_identity_requires_both_parts(value):
+    with pytest.raises(ValueError):
+        plans.validate(
+            {
+                "schema": plans.PLAN,
+                "id": "a",
+                "root": ".",
+                "checks": [{"id": "T", "rule": "test", "test": value}],
+            }
+        )

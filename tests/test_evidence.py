@@ -2,10 +2,12 @@ import hashlib
 import json
 import subprocess
 import sys
+from datetime import date
 
 import pytest
 import yaml
 
+from vicugna_inspector import core
 from vicugna_inspector.evidence import load
 from vicugna_inspector.trials import evaluate
 
@@ -73,7 +75,17 @@ def test_skip():
     xml = (tmp_path / "output.xml").read_text(encoding="utf-8")
     records = load([submission(tmp_path, xml)])
     checks = [check(name) for name in ("ok", "failure", "error", "skip", "missing")]
-    items = evaluate(checks, records, TARGET, PLAN)
+    lock = {
+        "plan": {"id": "A06", "checks": checks},
+        "target": TARGET,
+        "plan_hash": PLAN,
+        "traces": [],
+        "ruleset": "0.1.0",
+    }
+    report = core.check(lock, {"target": TARGET}, {}, records, None, None, date(2026, 12, 15))
+    assert report["coverage"] == {"satisfied": 1, "required": 5}
+    assert core.exit_code(report) == 1
+    items = report["items"]
     assert [item["state"] for item in items] == [
         "satisfied",
         "mismatch",

@@ -184,6 +184,12 @@ def check(lock, manifest, documents, records, approval, previous, today: date):
             item = rules.evaluate(c, manifest, documents, plan.get("scope_complete", False))
         # A changed expectation cannot silently close a previous gap with the same label.
         definition = {k: v for k, v in c.items() if k not in rules.COMMON}
+        if c["rule"] == "test":
+            definition.update(
+                execution=report["execution"],
+                retry=plan.get("retry", "review"),
+                require_verified=plan.get("require_verified", False),
+            )
         item.update(
             required=c.get("required", True),
             rule=c["rule"],
