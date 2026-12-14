@@ -2,9 +2,9 @@
 
 基準は [設計書](../00_input/Vicugna-Inspector-Spec.md) と [作業・受入一覧](../00_input/Vicugna-Inspector-Backlog.md)。00_input 内の全5ファイルを確認し、原本の進捗表は更新していない。設計、PDF 第1〜16章、Excel のロードマップ・バックログ・受入ケースを照合した。作業30件と受入32件を別集計し、対象外の ID・依存関係・合格条件は原本のまま引き継ぐ。
 
-- 実装・試験の対象は [8082ef1](https://github.com/TakuMatsumura/ALPACA-inspector/commit/8082ef152371d9f2d591a3cf1bb82e309b12d5eb)。Linux、Python 3.12.14、pytest 9.2.0、PyYAML 6.0.4、defusedxml 0.7.1。
+- 実装・試験の対象は [8082ef1](https://github.com/TakuMatsumura/Vicugna-inspector/commit/8082ef152371d9f2d591a3cf1bb82e309b12d5eb)。Linux、Python 3.12.14、pytest 9.2.0、PyYAML 6.0.4、defusedxml 0.7.1。
 - 作業は **12/30 完了**。D13〜D30 は残り18件。受入は **13/32 合格**。A14〜A32 は未実施19件。公開βと正式承認は未判定。
-- フェーズ0の GitHub Rename は連携権限のエラー（HTTP 403）。既存リポジトリのままブランチを push し [PR #1](https://github.com/TakuMatsumura/ALPACA-inspector/pull/1) を作成。名称変更後の接続検証は未実施。これは原本の D01〜D12 の外の残件。
+- フェーズ0の GitHub Rename は連携権限のエラー（HTTP 403）。既存リポジトリのままブランチを push し [PR #1](https://github.com/TakuMatsumura/Vicugna-inspector/pull/1) を作成。当時の残件は [v0.2 開始時](v02-acceptance.md) に解消し、変更後の読み書きを確認済み。これは原本の D01〜D12 の外の残件。
 
 ## 作業と成果物
 
@@ -46,7 +46,7 @@
 ## 検証方法と制約
 
 - `python -m pytest -q --junitxml=results.xml` は130件合格、失敗・エラー・スキップ各0。Ruff の check と format --check を src、tests、examples に対して実行。予約アプリ単体も実際に12件合格。公開用の合成 XML と実測を区別した。
-- [GitHub Actions 初回](https://github.com/TakuMatsumura/ALPACA-inspector/actions/runs/49373790243) は ff1ae40 の Ubuntu 3.11・Windows 3.12・macOS 3.13 の全ジョブ成功。詳細ログ取得先はアクセス制限のため OS 別の試験数は推定しない。更新後の状況は PR の Checks を参照。
+- [GitHub Actions 初回](https://github.com/TakuMatsumura/Vicugna-inspector/actions/runs/49373790243) は ff1ae40 の Ubuntu 3.11・Windows 3.12・macOS 3.13 の全ジョブ成功。詳細ログ取得先はアクセス制限のため OS 別の試験数は推定しない。更新後の状況は PR の Checks を参照。
 - `python -m build` で wheel と sdist を作成し、LICENSE・NOTICE.md・CSS の同梱と内容、MIT 識別子と CLI 登録を照合。新規 venv に wheel を入れて pip check、Git を PATH から外してデモと手順書の init・lock・check を実行。手順書の担当者欄だけを必須にした例は0/1、別紙の存在も含めた設計書第9章の例は1/2。
 - 静的 HTML をオフライン Chromium に読み込み、幅1280px・360pxで3画面の横幅、JSON 全文の一致、理由絞り込み、項目リンクを確認。外部リクエスト0件。ローカルファイル URL への直接遷移は実行環境の制限があるため、同じ HTML をブラウザに直接渡した。
 - 確認中に見つかった固定計画の内部不整合、同一実行への矛盾した環境指定、数値丸め、コメント内の誤検出、縮小後の再比較で旧不足が消える問題、出力先の親参照による不要なディレクトリ作成は修正・再試験済み。

@@ -3,7 +3,7 @@
 **今回の対象版で、何を確認できていて、次に何をすべきか。**
 文書1枚からリポジトリまで、手元のファイルと試験記録を読み、静的 HTML と JSON で根拠をたどれる検査 CLI です。Git、CI、ALPACA-FW、LLM は任意です。検査時の外部通信や対象コードの実行は不要です。
 
-Offline document inspection and version-bound pytest evidence checks. Python 3.11+ · MIT · v0.1 MVP
+Offline document inspection and version-bound pytest evidence checks. Python 3.11+ · MIT · v0.2
 
 ## まず手順書を調べる
 
@@ -19,6 +19,24 @@ vicugna-inspector scan examples/guide.md --out guide-report
 ```
 
 `guide-report/report.html` をブラウザで開きます。12行目の別紙は確認範囲外、18行目の担当者は仮記入候補です。計画がないため充足率は表示しません。[画面例](docs/screenshots/guide.png)
+
+## 工事稟議と見積書を照合する
+
+```sh
+python examples/construction.py construction-output
+```
+
+[工事稟議デモ](examples/construction/README.md) は実際に開ける合成 DOCX と XLSX を生成します。Office の導入は不要です。各段階の HTML と JSON は `construction-output` 内に保存します。
+
+| レポート | 必須条件 | 確認結果 |
+|---|---|---|
+| [initial/report.html の画面](docs/screenshots/repairs-initial.png) | 3/5 | 税別3,000万円と3,200万円の差額200万円。技術レビューは旧版のみ |
+| [corrected/report.html の画面](docs/screenshots/repairs-corrected.png) | 4/5 | 起案者が申請額を訂正。新版の技術レビューが必要 |
+| [final/report.html の画面](docs/screenshots/repairs-final.png) | 5/5 | 新版のレビューを確認。出所未検証、外部記録では決裁待ち |
+
+税区分や単位が不明な場合は金額の照合を保留します。数式の保存値、変更履歴、PDF の画像ページも自動で成功にしません。詳しくは [業務文書の規則](docs/business.md) と [レビュー記録](docs/reviews.md) を参照してください。
+
+**v0.1 から更新する場合**　判定規則版が 0.2.0 になりました。既存の固定ファイルと結果を保存し、別名で計画を再固定してください。旧版の記録を新しい計画に付け替えないでください。
 
 ## 成功記録が12件あるのに、なぜ9/12なのか
 
@@ -72,8 +90,8 @@ vicugna-inspector check plan.lock.json --out result
 
 ## ドキュメント
 
-[設計判断](docs/architecture.md) · [対象と制限](docs/scope.md) · [計画・比較](docs/plans.md) · [文書規則と対応表](docs/rules.md) · [試験記録の形式](docs/evidence.md) · [合成例の期待値](docs/fixtures.md) · [進捗と受入記録](docs/validation.md) · [開発参加](CONTRIBUTING.md)
+[設計判断](docs/architecture.md) · [対象と制限](docs/scope.md) · [計画・比較](docs/plans.md) · [文書規則と対応表](docs/rules.md) · [試験記録の形式](docs/evidence.md) · [合成例の期待値](docs/fixtures.md) · [v0.1 受入記録](docs/validation.md) · [v0.2 の進捗と受入記録](docs/v02-acceptance.md) · [開発参加](CONTRIBUTING.md)
 
-日本語・英語の UTF-8 文書を扱います。Markdown、TXT、JSON、YAML と pytest JUnit XML の対応範囲は上記の仕様を参照してください。Word、Excel、PDF の本文照合は v0.2 の予定です。原本は [00_input](00_input/README.md) に保存しています。
+日本語・英語の UTF-8 文書を扱います。Markdown、TXT、JSON、YAML と pytest JUnit XML の対応範囲は上記の仕様を参照してください。[CSV・XLSX](docs/tables.md) と [DOCX・テキスト PDF](docs/prose.md) は限定読取に対応します。原本は [00_input](00_input/README.md) に保存しています。
 
 [MIT License](LICENSE) © 2026 TakuMatsumura · [第三者表示](NOTICE.md)
