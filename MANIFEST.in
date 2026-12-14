@@ -1,4 +1,4 @@
 include CONTRIBUTING.md
 recursive-include docs *.md *.png
-recursive-include examples *.py *.yaml *.xml *.md *.json
+recursive-include examples *.mjs *.py *.yaml *.xml *.md *.json
 recursive-include tests *.py

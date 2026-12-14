@@ -213,3 +213,127 @@ def test_scan_locations_and_formula_warning_without_following_links():
     assert "変更履歴" in html and "段落 7" in html and "画像ページ" in html and "ページ 9" in html
     assert PRIVATE not in html
     assert "B3" not in reports.render(reports.redact(scan(manifest)))
+
+
+def incremental_sample():
+    report = sample()
+    report["changes"]["reconfirm"] = ["T01", PRIVATE]
+    report["impact"] = {
+        "mode": "incremental",
+        "reason": "INCREMENTAL",
+        "added": ["after.md"],
+        "modified": ["common.csv"],
+        "deleted": ["before.md"],
+        "moved": [{"from": "before.md", "to": "after.md"}],
+        "affected": ["references.md", PRIVATE],
+        "packages": ["billing", PRIVATE],
+        "dependencies": {"billing": ["common.csv", PRIVATE], PRIVATE: ["private.md"]},
+        "reused": ["DOC-1"],
+        "rechecked": ["billing/test-1"],
+    }
+    job = {
+        "repository": PRIVATE,
+        "run_id": "ci-4321",
+        "attempt": 3,
+        "event": "pull_request",
+        "head_sha": "a" * 40,
+        "merge_sha": "b" * 40,
+        "tested_sha": "b" * 40,
+        "job_id": 76,
+        "ci_job": "node-reservation",
+        "status": "completed",
+        "conclusion": "success",
+        "step": "check",
+        "records": 1,
+    }
+    report["ci_jobs"] = [
+        job,
+        dict(job, step=PRIVATE, records=0, reason="CI_SKIPPED"),
+        dict(job, job_id=99, records=0, reason="CI_NO_RESULTS"),
+    ]
+    report["items"][0].update(
+        id="T01",
+        rule="test",
+        state="indeterminate",
+        scope="billing",
+        test="reserve",
+        language="javascript",
+        format="generic",
+        ci_job="node-reservation",
+        reasons=["UNKNOWN_RESULT"],
+        excluded=[
+            {
+                "record": "ci-4321/1",
+                "format": "generic",
+                "language": "javascript",
+                "scope": PRIVATE,
+                "test": "reserve",
+                "attempt": 3,
+                "reason": "UNKNOWN_RESULT",
+                "result": "inconclusive" + PRIVATE,
+            }
+        ],
+    )
+    return report
+
+
+def test_diff_and_ci_explain_condition_scope_and_tested_version():
+    report = incremental_sample()
+    page = reports.render(report)
+    audit = Audit()
+    audit.feed(page)
+    assert audit.snapshot == report and PRIVATE not in page
+    assert "差分検査" in page and "影響範囲" in page
+    assert "再確認が必要　T01" in page
+    assert "移動" in page and "before.md → after.md" in page
+    assert "共通資料" in page and "影響を受けたパッケージ" in page
+    assert "再確認" in page and "再利用" in page
+    assert "GitHub Actions" in page and "2ジョブ" in page and "試行 3" in page
+    assert "PR元" in page and "マージ候補" in page and "試験対象" in page
+    assert "個別結果なし" in page and "スキップ" in page
+    assert "範囲 billing" in page and "未知の結果" in page
+    assert "inconclusive" in page.split("位置と実行情報", 1)[0]
+
+
+def test_shared_diff_and_ci_are_counts_only():
+    shared = reports.redact(incremental_sample())
+    page = reports.render(shared)
+    assert shared["ci_job_count"] == 2 and "ci_jobs" not in shared
+    assert shared["changes"]["reconfirm"] == 2
+    assert "impact" not in shared and shared["impact_counts"]["affected"] == 2
+    assert shared["impact_counts"]["reused"] == 1
+    assert "2ジョブ" in page and "未知の結果" in page
+    for secret in (
+        "private",
+        "ci-4321",
+        "billing",
+        "node-reservation",
+        "javascript",
+        "common.csv",
+        "DOC-1",
+        "before.md",
+        "inconclusive",
+    ):
+        assert secret not in page and secret not in json.dumps(shared)
+
+
+def test_unknown_dependency_explains_full_fallback():
+    report = incremental_sample()
+    report["impact"].update(mode="full", reason="UNKNOWN_DEPENDENCY", reused=[])
+    page = reports.render(report)
+    assert "全件検査" in page and "依存範囲" in page
+    report["impact"]["reason"] = PRIVATE
+    assert PRIVATE not in reports.render(report)
+
+
+def test_mapping_anchors_only_reference_the_bound_scope():
+    report = incremental_sample()
+    report["items"][1].update(
+        id="T01", scope="shipping", rule="test", reasons=["PACKAGE_UNAVAILABLE"]
+    )
+    report["traces"] = [{"id": "R01", "status": "confirmed", "scope": "billing", "tests": ["T01"]}]
+    page = reports.render(report)
+    trace = page.split("要件から試験まで", 1)[1].split("</section>", 1)[0]
+    assert 'href="#item0"' in trace and 'href="#item1"' not in trace
+    assert "範囲 billing" in trace and "パッケージ内の対象ファイルなし" in page
+    assert "shipping" not in reports.render(reports.redact(report))

@@ -1,0 +1,21 @@
+[
+  {
+    "type": "test:pass",
+    "data": {
+      "name": "reserve"
+    }
+  },
+  {
+    "type": "test:fail",
+    "data": {
+      "name": "cancel"
+    }
+  },
+  {
+    "type": "test:pass",
+    "data": {
+      "name": "retry",
+      "todo": true
+    }
+  }
+]
