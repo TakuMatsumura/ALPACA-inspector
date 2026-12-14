@@ -26,6 +26,7 @@ header span { font-size: .82rem; color: #cee0f5 }
 .title { margin: 1.8rem 0 1rem; color: var(--muted); font-size: .88rem }
 h1, h2 { margin-right: auto; color: var(--ink); font-size: 1.1rem; letter-spacing: .035em }
 h1 { font-size: 1.62rem }
+h1 small { display: block; letter-spacing: normal; margin-top: .12rem }
 code, pre, a { font: .92em/1.6 ui-monospace, monospace }
 code { color: var(--muted) }
 .summary, section, article {

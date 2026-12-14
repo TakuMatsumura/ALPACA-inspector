@@ -406,3 +406,26 @@ def test_duplicate_hint_only_when_an_item_is_satisfied():
     assert "重複分の再試験は不要" in html.split('<section class="scope">')[0]
     item.update(state="review", reasons=["CONFLICT"], accepted=[])
     assert "重複分の再試験は不要" not in reports.render(data)
+
+
+def test_local_plan_and_scopes_in_heading_without_leaking_to_shared():
+    data = sample()
+    data["plan_id"] = "Plan" + PRIVATE
+    data["items"][0]["scope"] = "billing"
+    data["items"][1]["scope"] = "service"
+    heading = reports.render(data).split("<h1>")[1].split("</h1>")[0]
+    assert "Planprivate&lt;" in heading and "範囲 billing" in heading and "service" in heading
+    assert PRIVATE not in heading
+    shared = reports.render(reports.redact(data))
+    assert not any(secret in shared for secret in ("Planprivate", "billing", "service"))
+
+
+def test_review_requester_is_distinct_from_required_reviewer_role():
+    data = business_sample()
+    item = data["items"][1]
+    item["next"]["role"] = "業務係"
+    item["reviewer_role"] = "審査班"
+    tasks = reports.render(data).split('<section class="tasks">')[1].split("</section>")[0]
+    assert "依頼元　業務係" in tasks and "依頼先（確認者の役割）　審査班" in tasks
+    assert tasks.index("依頼元　業務係") < tasks.index("依頼先（確認者の役割）　審査班")
+    assert "依頼元" not in reports.render(reports.redact(data))

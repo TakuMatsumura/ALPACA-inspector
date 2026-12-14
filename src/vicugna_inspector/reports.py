@@ -315,7 +315,19 @@ def _summary(report):
     info = "共有版 · 識別情報を非表示" if report.get("shared") else "ローカル版"
     mode = "探索" if report["status"] == "no_plan" else "検査"
     meta = ""
+    subject = ""
     if not report.get("shared"):
+        context = []
+        if report.get("plan_id"):
+            context.append(f"計画 {_text(report['plan_id'])}")
+        scopes = list(dict.fromkeys(i.get("scope", ".") for i in report["items"]))
+        if any(scope != "." for scope in scopes):
+            names = "・".join(_text(scope) for scope in scopes[:3])
+            if len(scopes) > 3:
+                names += f" ほか{len(scopes) - 3}件"
+            context.append(f"範囲 {names}")
+        if context:
+            subject = f"<small>{'　／　'.join(context)}</small>"
         for key, label in (("target", "対象版"), ("plan_hash", "固定計画")):
             if key in report and (key != "plan_hash" or report[key]):
                 code = report[key] or "未確定"
@@ -351,7 +363,7 @@ def _summary(report):
         else ""
     )
     if records:
-        records += "<small>記録の管理者に対象版と日時を照会してください。</small>"
+        records += "<small>管理者に記録の対象版と日時を照会してください。</small>"
     decision = ""
     if approval.get("kind") == "decision":
         decision = (
@@ -361,7 +373,7 @@ def _summary(report):
         decision = "<small>必須条件の充足と正式な受入は別です。承認記録を確認してください。</small>"
     return f"""
 <header><div><b>Vicugna Inspector</b><span>{info}</span></div></header>
-<main><div class="title"><h1>{mode}レポート</h1>{meta}</div>
+<main><div class="title"><h1>{mode}レポート{subject}</h1>{meta}</div>
 <div class="summary">
   <div><span>必須条件の充足</span>{score}</div>
   <div><span>証跡の出所</span><strong>出所未検証</strong>{records}</div>
@@ -652,7 +664,9 @@ def _comparison(item):
                 expected, actual = expected[:12], actual[:12]
             notes.append(f"{label} <b>{_text(expected)}</b> ／ 除外例 <code>{_text(actual)}</code>")
     if item["next"]["action"] == "request_review" and item.get("reviewer_role"):
-        notes.append(f"確認者の役割　{_text(item['reviewer_role'])}")
+        origin = item["next"].get("role")
+        requester = f"<b>依頼元　{_text(origin)}</b>　→　" if origin else ""
+        notes.append(f"{requester}依頼先（確認者の役割）　{_text(item['reviewer_role'])}")
     return f'<small class="sources">{"<br>".join(notes)}</small>' if notes else ""
 
 
@@ -711,7 +725,7 @@ def _actions(indexed):
             )
         name = _text(ACTIONS.get(action, action))
         if action == "request_review" and role:
-            name = f"依頼担当として{name}"
+            role = f"依頼元　{role}"
         cards.append(
             f"<article><h3><span>{_text(role or '担当')}</span>{name}</h3>"
             f'<ul class="rows">{"".join(rows)}</ul></article>'
@@ -768,6 +782,7 @@ def _records(item):
         for record in item.get(field, []):
             name = record["record"]
             if "decision" in record:
+                name = f"記録ID {name}"
                 decision = {"accepted": "確認済み", "rejected": "指摘あり"}[record["decision"]]
                 reviewer = _text(record["reviewer"])
                 role = _text(record["reviewer_role"])
@@ -833,7 +848,7 @@ def _evidence(indexed):
         if "DUPLICATE" in _codes(item) and item["state"] == "satisfied":
             label = "重複分の再試験は不要です"
         if role:
-            prefix = "依頼担当" if item["next"]["action"] == "request_review" else ""
+            prefix = "依頼元　" if item["next"]["action"] == "request_review" else ""
             label = f"{prefix}{_text(role)}　{label}"
         if reviewer := item.get("reviewer_role"):
             label += f"　必要な確認者の役割　{_text(reviewer)}"

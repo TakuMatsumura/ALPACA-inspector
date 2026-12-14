@@ -110,7 +110,10 @@ def test_materials_and_answer_key_separation(kit):
                 else:
                     assert "決裁状況と確認先" in raw
                     review = next(i for i in data["items"] if i["id"] == "C05")
-                    assert f"{review['excluded'][0]['record']} 確認済み　対象一式 {first}" in raw
+                    assert (
+                        f"記録ID {review['excluded'][0]['record']} 確認済み　対象一式 {first}"
+                        in raw
+                    )
                     assert data["coverage"] == {"satisfied": 3, "required": 5}
                     amount = next(i for i in data["items"] if i["id"] == "C04")
                     assert amount["difference"] == ("2000000" if key == "BA" else "3000000")
