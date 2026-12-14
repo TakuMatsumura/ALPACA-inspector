@@ -58,8 +58,8 @@ def _coverage(items):
 
 def _label(item):
     key = identity(item)
-    if key[1:] == [".", "default", {}]:
-        return item["id"]
+    if key[2:] == ["default", {}]:
+        return item["id"] if key[1] == "." else f"{item['id']} / {key[1]}"
     return item["id"] + " " + json.dumps(key[1:], ensure_ascii=False, sort_keys=True)
 
 

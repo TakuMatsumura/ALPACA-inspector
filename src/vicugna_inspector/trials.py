@@ -134,7 +134,9 @@ def _decide(check, eligible, excluded, target, execution, selected, require_veri
         state, action = "mismatch", "rerun"
         primary.sort(key=lambda reason: reason == "SKIPPED")
     elif excluded:
-        state, action = "missing_evidence", "rerun"
+        # A namesake in a different package is no record of this test.
+        foreign_only = all(row["reason"] == "WRONG_SCOPE" for row in excluded)
+        state, action = "missing_evidence", "collect" if foreign_only else "rerun"
     else:
         state, action = "missing_evidence", "collect"
         primary = ["NO_RECORD"]

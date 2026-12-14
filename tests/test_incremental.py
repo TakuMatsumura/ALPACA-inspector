@@ -2,10 +2,12 @@
 
 import json
 from copy import deepcopy
+from datetime import date
+from itertools import product
 
 import pytest
 
-from vicugna_inspector import cli, plans, rules
+from vicugna_inspector import cli, core, plans, rules
 
 
 def save(path, data):
@@ -218,3 +220,47 @@ def test_a24_reject_unbound_job_and_ci_bypass(tmp_path, plan):
         run("check", lock, arg, save(tmp_path / "empty.json", {}), code=2)
     result = check(lock, tmp_path / "checked", code=1)
     assert result["items"][-1]["reasons"] == ["NO_RECORD"]
+
+
+def test_a23_cross_product_of_revisions(tmp_path, plan, monkeypatch):
+    """Compare all decision fields after successive edits, with no Git or external tools."""
+    monkeypatch.setenv("PATH", "")
+    guide = tmp_path / "target/guide.md"
+    annex = tmp_path / "target/annex.md"
+    plan["checks"].append(
+        {
+            "id": "V",
+            "rule": "value.check",
+            "source": {"path": "policy.json", "key": "ok"},
+            "equals": True,
+        }
+    )
+    policy = tmp_path / "target/policy.json"
+    previous = None
+    modes = set()
+    for heading, link, supplement, config in product(
+        ["# Guide", "# Guide\n# Guide", "~~~\n# Guide\n~~~"],
+        ["[ref](annex.md)", "[ref](guide.md)", "[ref](https://example.invalid)", ""],
+        [b"Annex", None],
+        [b'{"ok":true}', b'{"ok":1}', b"{"],
+    ):
+        if supplement is None:
+            annex.unlink(missing_ok=True)
+        else:
+            annex.write_bytes(supplement)
+        guide.write_bytes(f"{heading}\n{link}\n".encode())
+        policy.write_bytes(config)
+        draft = save(tmp_path / "plan.json", plan)
+        path = tmp_path / "lock.json"
+        save(path, plans.freeze(draft, path))
+        frozen, _, manifest, documents = plans.reopen(path)
+        args = (frozen, manifest, documents, [], None, previous, date(2026, 1, 1))
+        full = core.check(*args)
+        fast = core.check(*args, incremental=True)
+        modes.add(fast["impact"]["mode"])
+        assert {k: v for k, v in full.items() if k != "impact"} == {
+            k: v for k, v in fast.items() if k != "impact"
+        }
+        assert core.exit_code(full) == core.exit_code(fast)
+        previous = json.loads(json.dumps(fast))
+    assert modes == {"full", "incremental"}

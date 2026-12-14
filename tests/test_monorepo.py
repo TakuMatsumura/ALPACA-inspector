@@ -34,6 +34,7 @@ def test_a21_same_test_name_distinct_scopes(demo):
     assert web["id"] == api["id"] == "T01"
     assert web["state"] == "satisfied"
     assert api["state"] == "missing_evidence"
+    assert api["next"]["action"] == "collect"
     assert not api["accepted"]
     assert api["excluded"][0]["reason"] == "WRONG_SCOPE"
     html = (demo / "packages/report.html").read_text(encoding="utf-8")
