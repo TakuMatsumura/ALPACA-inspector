@@ -26,7 +26,7 @@ STATES = {
 FILES = {
     "parsed": "解析済み",
     "partial": "部分解析",
-    "unsupported": "未対応",
+    "unsupported": "形式未対応",
     "unreadable": "読取失敗",
     "excluded": "除外",
     "missing": "未発見",
@@ -350,13 +350,22 @@ def _summary(report):
         if not report.get("shared")
         else ""
     )
+    if records:
+        records += "<small>記録の管理者に対象版と日時を照会してください。</small>"
+    decision = ""
+    if approval.get("kind") == "decision":
+        decision = (
+            "<small>レビューと決裁は別の手続きです。決裁システムで状況を確認してください。</small>"
+        )
+    elif coverage and coverage["required"]:
+        decision = "<small>必須条件の充足と正式な受入は別です。承認記録を確認してください。</small>"
     return f"""
 <header><div><b>Vicugna Inspector</b><span>{info}</span></div></header>
 <main><div class="title"><h1>{mode}レポート</h1>{meta}</div>
 <div class="summary">
   <div><span>必須条件の充足</span>{score}</div>
   <div><span>証跡の出所</span><strong>出所未検証</strong>{records}</div>
-  <div><span>{approval_label}</span><strong>{approval_state}</strong><small>{source}</small></div>
+  <div><span>{approval_label}</span><strong>{approval_state}</strong><small>{source}</small>{decision}</div>
 </div>"""
 
 
@@ -373,15 +382,17 @@ def _exclusions(indexed):
     for n, item in indexed:
         records = item.get("excluded", [])
         for reason in dict.fromkeys(r["reason"] for r in records if r.get("result") == "success"):
-            groups.setdefault(reason, []).append(_item_link(n, item))
+            key = (reason, item["state"] == "satisfied" and reason == "DUPLICATE")
+            groups.setdefault(key, []).append(_item_link(n, item))
     if not groups:
         return ""
     chips = []
-    for reason, items in groups.items():
+    for (reason, covered_duplicate), items in groups.items():
         links = " ".join(items[:4])
         if len(items) > 4:
             links += f" ほか{len(items) - 4}件"
-        chips.append(f"<span>{_text(REASONS.get(reason, reason))}　{links}</span>")
+        note = "（重複分の再試験は不要）" if covered_duplicate else ""
+        chips.append(f"<span>{_text(REASONS.get(reason, reason))}　{links}{note}</span>")
     return f"<aside><b>成功記録を除外した項目</b>{''.join(chips)}</aside>"
 
 
@@ -444,13 +455,16 @@ def _difference(item):
     return f'　<span class="difference">差額 {amount} {unit}</span>'
 
 
-def _scope(manifest):
+def _scope(manifest, has_tests):
     counts = manifest["counts"]
     chips = "".join(
         f"<span>{label} <b>{_text(counts.get(k, 0))}</b></span>" for k, label in FILES.items()
     )
     listing = ""
+    unsupported = []
     for entry in manifest.get("files", []):
+        if entry["status"] == "unsupported":
+            unsupported.append(entry["path"])
         state = FILES[entry["status"]]
         reason = entry.get("reason") or ""
         reason = REASONS.get(reason, reason)
@@ -478,6 +492,12 @@ def _scope(manifest):
             else "位置はローカル版で確認してください。"
         )
         warning = f'<p class="warning"><b>未処理範囲あり</b>　{labels}　{hint}</p>'
+    if unsupported:
+        names = "、".join(f"<code>{_text(path)}</code>" for path in unsupported[:2])
+        if len(unsupported) > 2:
+            names += f" ほか{len(unsupported) - 2}件"
+        note = "試験結果の照合ではソースの内容を確認できません。" if has_tests else ""
+        warning += f"<p>本文の解析対象外　{names}　{note}</p>"
     return f'<section class="scope"><h2>読取範囲</h2><div>{chips}</div>{warning}{details}</section>'
 
 
@@ -574,7 +594,7 @@ def _changes(report):
 def _findings(report):
     rows = []
     status = {
-        "out_of_scope": "確認範囲外",
+        "out_of_scope": "確認範囲外。参照先の有無は未確認です",
         "present": "範囲内に存在",
         "external": "外部参照・未確認",
         "missing": "範囲内で未発見",
@@ -605,6 +625,35 @@ def _work_locations(item):
     if not entries:
         return ""
     return f'<small class="sources">{"<br>".join(_location(s) for s in entries[:2])}</small>'
+
+
+def _comparison(item):
+    """Contrast one example of each mismatch without inferring version chronology."""
+    notes = []
+    for reason, field, label in (
+        ("WRONG_SCOPE", "scope", "必要な範囲"),
+        ("WRONG_TARGET", "target", "今回の版"),
+    ):
+        expected = item.get("scope", ".") if field == "scope" else item["next"].get("target")
+        if not expected:
+            continue
+        actual = next(
+            (
+                r[field]
+                for r in item.get("excluded", [])
+                if r.get("reason") == reason and r.get(field)
+            ),
+            None,
+        )
+        if actual and actual != expected:
+            if field == "target":
+                if actual[:12] == expected[:12]:
+                    continue
+                expected, actual = expected[:12], actual[:12]
+            notes.append(f"{label} <b>{_text(expected)}</b> ／ 除外例 <code>{_text(actual)}</code>")
+    if item["next"]["action"] == "request_review" and item.get("reviewer_role"):
+        notes.append(f"確認者の役割　{_text(item['reviewer_role'])}")
+    return f'<small class="sources">{"<br>".join(notes)}</small>' if notes else ""
 
 
 def _actions(indexed):
@@ -658,19 +707,29 @@ def _actions(indexed):
             rows.append(
                 f'<li class="role{roles.get(role, "")} {tags}"><div><a href="#item{n}">'
                 f"{_text(item['id'])}</a>{_context(item)}</div><b>{state}{_difference(item)}</b>"
-                f"<span>{_text(reasons_text)}</span>{_work_locations(item)}</li>"
+                f"<span>{_text(reasons_text)}</span>{_comparison(item)}{_work_locations(item)}</li>"
             )
         name = _text(ACTIONS.get(action, action))
+        if action == "request_review" and role:
+            name = f"依頼担当として{name}"
         cards.append(
             f"<article><h3><span>{_text(role or '担当')}</span>{name}</h3>"
             f'<ul class="rows">{"".join(rows)}</ul></article>'
         )
     count = sum(map(len, groups.values()))
+    steps = ""
+    actions = {action for _, action in groups}
+    if {"review_amount", "request_review"} <= actions:
+        steps = (
+            '<p class="workflow"><b>訂正とレビューの順序</b>　金額の根拠を調べて訂正先を決めます。訂正した場合は、'
+            "導入担当が訂正後の資料一式を新しい版として固定し、金額を再照合します。"
+            "続いて確認者がその版をレビューし、導入担当が確認記録を再照合します。</p>"
+        )
     return (
         "@media screen {" + "".join(css) + "}",
         (
             '<section class="tasks"><div class="title">'
-            f"<h2>次の作業　対象 {count}件</h2>{''.join(filters)}</div>{''.join(cards)}</section>"
+            f"<h2>次の作業　対象 {count}件</h2>{''.join(filters)}</div>{steps}{''.join(cards)}</section>"
         ),
     )
 
@@ -698,7 +757,7 @@ def _traces(report, indexed):
         return ""
     return (
         f"<section><h2>要件から試験まで</h2><ul>{''.join(rows)}</ul>"
-        f"<p>未対応の要件 {_text(count)}件　{'、'.join(map(_text, unmapped))}</p></section>"
+        f"<p>対応先が未確定の要件 {_text(count)}件　{'、'.join(map(_text, unmapped))}</p></section>"
     )
 
 
@@ -746,7 +805,7 @@ def _context(item):
     if item.get("environment", "default") != "default":
         parts.append(f"環境 {_text(item['environment'])}")
     if item.get("scope", ".") != ".":
-        parts.insert(0, f"範囲 {_text(item['scope'])}")
+        parts.insert(0, f"<b>範囲 {_text(item['scope'])}</b>")
     if item.get("parameters"):
         params = json.dumps(item["parameters"], ensure_ascii=False, sort_keys=True)
         parts.append(f"引数 {_text(params)}")
@@ -774,7 +833,8 @@ def _evidence(indexed):
         if "DUPLICATE" in _codes(item) and item["state"] == "satisfied":
             label = "重複分の再試験は不要です"
         if role:
-            label = f"{_text(role)}　{label}"
+            prefix = "依頼担当" if item["next"]["action"] == "request_review" else ""
+            label = f"{prefix}{_text(role)}　{label}"
         if reviewer := item.get("reviewer_role"):
             label += f"　必要な確認者の役割　{_text(reviewer)}"
         history = "" if compact else _records(item) + _details("位置と実行情報", item)
@@ -822,7 +882,7 @@ def chunks(report: dict, *, data=None) -> Iterator[str]:
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Vicugna Inspector · 検査結果</title><style>{css}</style></head>
 <body>{_summary(report)}{_exclusions(indexed)}
-{_scope(report["manifest"])}{_impact(report)}{_ci(report)}{_changes(report)}{note}{actions}
+{_scope(report["manifest"], any(item.get("rule") == "test" for _, item in indexed))}{_impact(report)}{_ci(report)}{_changes(report)}{note}{actions}
 {_traces(report, indexed)}"""
     yield from _evidence(indexed)
     yield _findings(report)

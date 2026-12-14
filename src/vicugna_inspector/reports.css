@@ -118,3 +118,7 @@ footer { padding: 1.5rem 0 3rem; color: var(--muted); font-size: .86rem }
 .positions li, .issues li { margin: .25rem 0 }
 .rows .difference { color: #8c3a12 }
 .rows .sources { grid-column: 1 / -1; border-left: 2px solid var(--line); padding-left: .65rem }
+.workflow {
+  color: var(--ink); background: #e4f7f1; padding: .75rem 1rem; border-radius: 8px;
+}
+.workflow b { color: #005447 }
