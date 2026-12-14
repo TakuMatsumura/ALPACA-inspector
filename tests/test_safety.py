@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from contextlib import nullcontext
 from types import SimpleNamespace
 from zipfile import ZIP_DEFLATED, ZipFile
 
@@ -192,10 +193,25 @@ def test_parser_budget_override_is_local(monkeypatch):
         readers.load_data("[1,2]", ".json")
 
 
-@pytest.mark.skipif(os.name != "posix", reason="raw byte paths require POSIX")
-def test_a27_path_not_encodable_as_utf8(tmp_path):
-    with open(os.fsencode(tmp_path) + b"/broken-\xff.txt", "wb") as stream:
-        stream.write(b"secret")
+@pytest.mark.parametrize(
+    "mode",
+    ["directory_entry", "native"] if sys.platform.startswith("linux") else ["directory_entry"],
+)
+def test_a27_path_not_encodable_as_utf8(tmp_path, monkeypatch, mode):
+    # APFS cannot store arbitrary invalid UTF-8 names. Exercise the exact
+    # surrogate-escaped entry on every platform and the actual bytes on Linux.
+    if mode == "native":
+        with open(os.fsencode(tmp_path) + b"/broken-\xff.txt", "wb") as stream:
+            stream.write(b"secret")
+    else:
+        original = os.scandir
+
+        def listing(directory):
+            if directory == tmp_path:
+                return nullcontext(iter([SimpleNamespace(name="broken-\udcff.txt")]))
+            return original(directory)
+
+        monkeypatch.setattr(os, "scandir", listing)
     manifest, docs = sources.discover(tmp_path)
     assert not docs and not manifest["target"]
     assert manifest["files"][0]["reason"] == "INVALID_PATH"
