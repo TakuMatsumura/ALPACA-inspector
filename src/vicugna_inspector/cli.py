@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from . import actions, core, evidence, plans, reports, results, sources
+from . import actions, baseline, core, evidence, plans, reports, results, sources
 
 
 def parser():
@@ -61,6 +61,11 @@ def parser():
                 help="Offline Actions snapshot with captures (repeatable)",
             )
             sub.add_argument(
+                "--save-baseline",
+                action="store_true",
+                help="Also write a smaller local baseline.json for --previous",
+            )
+            sub.add_argument(
                 "--incremental",
                 action="store_true",
                 help="Reuse eligible document observations from --previous",
@@ -81,7 +86,9 @@ def parser():
             )
             sub.add_argument("--approval", type=Path, help="External pending record")
             sub.add_argument(
-                "--previous", type=Path, help="Compare with a previous local report.json"
+                "--previous",
+                type=Path,
+                help="Compare with a previous local report.json or baseline.json",
             )
     return cli
 
@@ -153,6 +160,8 @@ def _run(args):
         root = args.target
         report = core.scan(sources.discover(root)[0])
     else:
+        if args.save_baseline and (not args.out or args.shared):
+            raise ValueError("--save-baseline requires local --out")
         lock, root, manifest, documents = plans.reopen(args.lock)
         if args.incremental and not args.previous:
             raise ValueError("--incremental requires --previous")
@@ -179,7 +188,7 @@ def _run(args):
             documents,
             records,
             plans.read(args.approval) if args.approval else None,
-            plans.read(args.previous) if args.previous else None,
+            baseline.previous(plans.read(args.previous, previous=True)) if args.previous else None,
             datetime.datetime.now(datetime.UTC).date(),
             review_records=reviews.load(args.review),
             incremental=args.incremental,
@@ -191,18 +200,44 @@ def _run(args):
     if args.out:
         plans.outside(args.out, root)
         html, data = args.out / "report.html", args.out / "report.json"
-        for path in (html, data):
+        index = None
+        if (
+            args.command == "check"
+            and args.save_baseline
+            and report["status"] in ("evaluated", "no_items")
+        ):
+            index = args.out / "baseline.json"
+        for path in (html, data, index):
+            if path is None:
+                continue
             plans.outside(path, root)
             if path.exists() or path.is_symlink():
                 raise ValueError("Use a new report directory")
-        page = reports.render(report)
-        _write(data, _json(report))
-        _write(html, page)
+        args.out.mkdir(exist_ok=True, parents=True)
+        # Stream both formats from one report, including every original record.
+        with (
+            data.open("x", encoding="utf-8", newline="\n") as stream,
+            html.open("x", encoding="utf-8", newline="\n") as page,
+        ):
+
+            def blocks():
+                for block in reports.json_chunks(report):
+                    stream.write(block)
+                    yield block
+
+            page.writelines(reports.chunks(report, data=blocks()))
+            stream.write("\n")
+        if index:
+            with index.open("x", encoding="utf-8", newline="\n") as stream:
+                stream.writelines(reports.json_chunks(baseline.compact(report)))
+                stream.write("\n")
         coverage = report.get("coverage")
         count = f" {coverage['satisfied']}/{coverage['required']}" if coverage else ""
         print(f"{report['status']}{count} - report.html - report.json")
     else:
-        sys.stdout.buffer.write(_json(report).encode("utf-8"))
+        for block in reports.json_chunks(report):
+            sys.stdout.buffer.write(block.encode("utf-8"))
+        sys.stdout.buffer.write(b"\n")
     return code
 
 

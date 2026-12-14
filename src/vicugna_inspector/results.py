@@ -24,6 +24,10 @@ _BUDGET = 64 * 1024 * 1024
 
 def parse(obj: dict) -> list[dict]:
     """Preserve unrecognized statuses for the common decision logic."""
+    return _parse(obj, _BUDGET)[0]
+
+
+def _parse(obj, budget):
     if not isinstance(obj, dict) or obj.get("schema") != _SCHEMA:
         raise ValueError("Unsupported generic results schema")
     run = {**_DEFAULTS, **obj}
@@ -48,12 +52,21 @@ def parse(obj: dict) -> list[dict]:
         plans._string(row["result"])
     del run["schema"]
     run.update(format="generic", sha256=plans.digest(obj))
-    if len(rows) * len(json.dumps(run)) + len(json.dumps(rows)) > _BUDGET:
+    return _expand(run, rows, budget)
+
+
+def _expand(run, rows, budget):
+    # Keys in a row never overlap the common run metadata. Joining their two
+    # JSON objects removes two braces and adds a comma and space. Budget using
+    # the longest record ID and the encoded row array (including separators).
+    last = {**run, "record": f"{run['run_id']}/{len(rows):06d}"}
+    expanded = len(rows) * len(json.dumps(last)) + len(json.dumps(rows))
+    if expanded > budget:
         raise ValueError("Expanded results exceed the input budget")
     return [
         {**run, **row, "record": f"{run['run_id']}/{index:06d}"}
         for index, row in enumerate(rows, start=1)
-    ]
+    ], budget - expanded
 
 
 def load(paths: list[Path]) -> list[dict]:
@@ -62,9 +75,6 @@ def load(paths: list[Path]) -> list[dict]:
     for path in paths:
         if path.suffix.lower() != ".json":
             raise ValueError("Expected a generic results JSON file")
-        batch = parse(plans.read(path))
-        budget -= sum(len(json.dumps(record)) for record in batch)
-        if budget < 0:
-            raise ValueError("Expanded results exceed the input budget")
+        batch, budget = _parse(plans.read(path), budget)
         records.extend(batch)
     return records
