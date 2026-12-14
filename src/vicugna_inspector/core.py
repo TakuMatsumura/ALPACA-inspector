@@ -3,7 +3,7 @@
 import json
 from datetime import date
 
-from . import rules, trials
+from . import impact, rules, trials
 from .plans import digest, identity
 
 REPORT = "vicugna-inspector.report/v1"
@@ -56,6 +56,13 @@ def _coverage(items):
     return {"satisfied": sum(i["state"] == "satisfied" for i in items), "required": len(items)}
 
 
+def _label(item):
+    key = identity(item)
+    if key[1:] == [".", "default", {}]:
+        return item["id"]
+    return item["id"] + " " + json.dumps(key[1:], ensure_ascii=False, sort_keys=True)
+
+
 def _changes(previous, current, reason):
     if previous is None:
         return {}
@@ -86,12 +93,6 @@ def _changes(previous, current, reason):
                 result[item["condition"]] = item
         return result
 
-    def label(item):
-        key = identity(item)
-        if key[1:] == [".", "default", {}]:
-            return item["id"]
-        return item["id"] + " " + json.dumps(key[1:], ensure_ascii=False, sort_keys=True)
-
     old_changes = previous.get("changes", {})
     if type(old_changes) is not dict:
         raise ValueError("Invalid previous changes")
@@ -115,20 +116,56 @@ def _changes(previous, current, reason):
     return {
         "previous_plan": previous.get("plan_hash"),
         "previous_target": previous.get("target"),
-        "removed": sorted(label(before[k]) for k in removed),
-        "retired": sorted(label(before[k]) for k in retired),
+        "removed": sorted(_label(before[k]) for k in removed),
+        "retired": sorted(_label(before[k]) for k in retired),
         "retired_items": [
             {f: before[k][f] for f in fields if f in before[k]} for k in sorted(retired)
         ],
-        "previous_unresolved": sorted(label(before[k]) for k in gaps),
-        "resolved": sorted(label(now[k]) for k in (gaps & now.keys()) - open_now),
-        "ongoing": sorted(label(now[k]) for k in gaps & open_now),
-        "new": sorted(label(now[k]) for k in open_now - gaps),
+        "previous_unresolved": sorted(_label(before[k]) for k in gaps),
+        "resolved": sorted(_label(now[k]) for k in (gaps & now.keys()) - open_now),
+        "ongoing": sorted(_label(now[k]) for k in gaps & open_now),
+        "reconfirm": sorted(
+            _label(i) for i in now.values() if i["state"] in ("review", "indeterminate")
+        ),
+        "new": sorted(_label(now[k]) for k in open_now - gaps),
         "reason": reason or ("未記録" if removed else ""),
     }
 
 
-def check(lock, manifest, documents, records, approval, previous, today: date, review_records=()):
+def _reuse(checks, manifest, previous, analysis):
+    """Use only locations independently verifiable from the current inventory."""
+    if analysis["mode"] != "incremental":
+        return {}
+    items = previous.get("items")
+    if not isinstance(items, list):
+        return {}
+    candidates = {
+        digest(identity(i)): i["source"]
+        for i in items
+        if isinstance(i, dict) and "id" in i and isinstance(i.get("source"), dict)
+    }
+    observations = {}
+    for check, source in rules.verify_sources(checks, manifest, set(analysis["affected"])):
+        key = digest(identity(check))
+        prior = candidates.get(key)
+        if prior and digest(prior) == digest(source):
+            observations[key] = prior
+    return observations
+
+
+def check(
+    lock,
+    manifest,
+    documents,
+    records,
+    approval,
+    previous,
+    today: date,
+    review_records=(),
+    *,
+    incremental=False,
+    ci_jobs=(),
+):
     plan = lock["plan"]
     target = manifest["target"]
     report = scan(manifest)
@@ -138,12 +175,18 @@ def check(lock, manifest, documents, records, approval, previous, today: date, r
         ruleset=lock["ruleset"],
         execution=plan.get("execution", "individual"),
         as_of=today.isoformat(),
+        ci_jobs=list(ci_jobs),
         submitted_successes=sum(r["result"] == "success" for r in records),
     )
     if not target or target != lock["target"]:
         report.update(status="stale", expected_target=lock["target"])
         return report
     report["approval"] = _approval(approval, target, lock["plan_hash"])
+    analysis = impact.analyze(plan, manifest, previous, lock["plan_hash"], lock["ruleset"])
+    if not incremental and analysis["mode"] == "incremental":
+        analysis.update(mode="full", reason="FULL_REQUESTED")
+    report["impact"] = analysis
+    analysis.update(reused=[], rechecked=[])
     traces = lock["traces"]
     requirements = set(plan.get("requirements", [])) | {t["id"] for t in traces}
     report["unmapped"] = sorted(
@@ -162,6 +205,15 @@ def check(lock, manifest, documents, records, approval, previous, today: date, r
         report["exceptions"].append(dict(c, status="on_hold" if unknown else "exempt"))
         hold |= unknown and c.get("required", True)
 
+    cached = _reuse(active, manifest, previous, analysis)
+    packages = {p["id"]: p for p in plan.get("packages", [])}
+    unavailable = {
+        name
+        for name, package in packages.items()
+        if not any(
+            f["sha256"] and f["path"].startswith(package["root"] + "/") for f in manifest["files"]
+        )
+    }
     tests = [c for c in active if c["rule"] == "test"]
     evaluated = iter(
         trials.evaluate(
@@ -172,6 +224,7 @@ def check(lock, manifest, documents, records, approval, previous, today: date, r
             report["execution"],
             plan.get("retry", "review"),
             plan.get("require_verified", False),
+            unavailable=unavailable,
         )
     )
     names = {c["test"] for c in tests}
@@ -185,10 +238,18 @@ def check(lock, manifest, documents, records, approval, previous, today: date, r
         if r["check_id"] not in review_ids
     )
     for c in active:
-        if c["rule"] == "test":
+        observation = cached.get(digest(identity(c)))
+        analysis["reused" if observation else "rechecked"].append(_label(c))
+        if observation:
+            item = rules.decide(c, manifest, plan.get("scope_complete", False), observation, None)
+        elif c["rule"] == "test":
             item = next(evaluated)
             for trace in traces:
-                if trace["status"] == "confirmed" and item["id"] in trace["tests"]:
+                if (
+                    trace["status"] == "confirmed"
+                    and item["id"] in trace["tests"]
+                    and trace.get("scope", item["scope"]) == item["scope"]
+                ):
                     item["links"].extend(trace["links"])
         elif c["rule"] == "review":
             from . import reviews
@@ -212,6 +273,10 @@ def check(lock, manifest, documents, records, approval, previous, today: date, r
                 retry=plan.get("retry", "review"),
                 require_verified=plan.get("require_verified", False),
             )
+            if "ci" in plan:
+                definition["ci"] = plan["ci"]
+            if c.get("scope") in packages:
+                definition["package"] = packages[c["scope"]]
         if c["rule"] == "review":
             definition["require_verified"] = plan.get("require_verified", False)
         item.update(
