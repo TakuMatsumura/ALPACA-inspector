@@ -104,8 +104,38 @@ def _entry(path, status, reason, size=None, sha256=None):
     return {"path": path, "status": status, "reason": reason, "size": size, "sha256": sha256}
 
 
+def _business_file(path, raw, digest, documents, ext):
+    """Expose coordinates and reader limits without copying the document into the inventory."""
+    if len(raw) > _MAX_DOCUMENT:
+        return _entry(path, "partial", "DOCUMENT_LIMIT", len(raw), digest)
+    if ext in {".csv", ".xlsx"}:
+        from .tables import read
+    else:
+        from .prose import read
+    try:
+        rows = read(raw, ext)
+    except (ValueError, RecursionError, OverflowError):
+        return _entry(path, "partial", "INVALID_DATA", len(raw), digest)
+    documents[path] = rows
+    issues = [
+        {k: v for k, v in row.items() if k not in {"value", "label", "heading"}}
+        for row in rows
+        if row.get("reason")
+    ]
+    state = "partial" if issues else "parsed"
+    info = _entry(path, state, "UNCERTAIN_LOCATIONS" if issues else None, len(raw), digest)
+    sample = [
+        {k: v for k, v in row.items() if k not in {"value", "label", "heading"}}
+        for row in islice((r for r in rows if not r.get("reason")), 8)
+    ]
+    info.update(locations=len(rows), issues=issues, sample=sample)
+    return info
+
+
 def _analyze(path, raw, digest, documents, findings):
     ext = Path(path).suffix.lower()
+    if ext in {".csv", ".xlsx", ".docx", ".pdf"}:
+        return _business_file(path, raw, digest, documents, ext)
     structured = ext in {".json", ".yaml", ".yml"}
     markdown = ext in {".md", ".markdown"}
     known = markdown or structured or ext == ".txt"

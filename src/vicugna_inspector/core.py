@@ -34,7 +34,8 @@ def _approval(record, target, plan_hash):
     if record is None:
         return {"state": "unknown"}
     if (
-        set(record) != {"schema", "state", "source", "target", "plan_hash"}
+        set(record) - {"kind"} != {"schema", "state", "source", "target", "plan_hash"}
+        or record.get("kind", "approval") not in ("decision", "approval")
         or record["schema"] != "vicugna-inspector.approval/v1"
         or record["state"] != "pending"
         or not isinstance(record["source"], str)
@@ -43,7 +44,10 @@ def _approval(record, target, plan_hash):
         or record["plan_hash"] != plan_hash
     ):
         raise ValueError("Expected an external pending record for this target and plan")
-    return {"state": "pending", "source": record["source"]}
+    approval = {"state": "pending", "source": record["source"]}
+    if "kind" in record:
+        approval["kind"] = record["kind"]
+    return approval
 
 
 def _coverage(items):
@@ -124,7 +128,7 @@ def _changes(previous, current, reason):
     }
 
 
-def check(lock, manifest, documents, records, approval, previous, today: date):
+def check(lock, manifest, documents, records, approval, previous, today: date, review_records=()):
     plan = lock["plan"]
     target = manifest["target"]
     report = scan(manifest)
@@ -174,12 +178,30 @@ def check(lock, manifest, documents, records, approval, previous, today: date):
     report["unmatched_records"] = [
         dict(r, reason="NOT_PLANNED") for r in sorted(records, key=digest) if r["test"] not in names
     ]
+    review_ids = {c["id"] for c in active if c["rule"] == "review"}
+    report["unmatched_records"].extend(
+        dict(r, reason="NOT_PLANNED")
+        for r in sorted(review_records, key=digest)
+        if r["check_id"] not in review_ids
+    )
     for c in active:
         if c["rule"] == "test":
             item = next(evaluated)
             for trace in traces:
                 if trace["status"] == "confirmed" and item["id"] in trace["tests"]:
                     item["links"].extend(trace["links"])
+        elif c["rule"] == "review":
+            from . import reviews
+
+            item = reviews.evaluate(
+                c, review_records, manifest, lock["plan_hash"], plan.get("require_verified", False)
+            )
+        elif c["rule"].startswith("business."):
+            from . import business
+
+            item = business.evaluate(
+                c, manifest, documents, plan.get("scope_complete", False), previous
+            )
         else:
             item = rules.evaluate(c, manifest, documents, plan.get("scope_complete", False))
         # A changed expectation cannot silently close a previous gap with the same label.
@@ -190,6 +212,8 @@ def check(lock, manifest, documents, records, approval, previous, today: date):
                 retry=plan.get("retry", "review"),
                 require_verified=plan.get("require_verified", False),
             )
+        if c["rule"] == "review":
+            definition["require_verified"] = plan.get("require_verified", False)
         item.update(
             required=c.get("required", True),
             rule=c["rule"],

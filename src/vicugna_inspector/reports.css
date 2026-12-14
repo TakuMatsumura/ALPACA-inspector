@@ -96,3 +96,10 @@ footer { padding: 1.5rem 0 3rem; color: var(--muted); font-size: .86rem }
   article, .summary { break-inside: avoid }
   label, header span { display: none }
 }
+.positions, .issues {
+  margin: .7rem 0; border-left: 3px solid #93a8c9;
+  padding: .6rem .9rem; background: #f4f7fb;
+}
+.positions li, .issues li { margin: .25rem 0 }
+.rows .difference { color: #8c3a12 }
+.rows .sources { grid-column: 1 / -1; border-left: 2px solid var(--line); padding-left: .65rem }

@@ -22,16 +22,25 @@ jobs:
     env:
       PYTHONUTF8: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install ".[dev]"
       - run: vicugna-inspector --version
       - run: python -m pytest -q --junitxml=results.xml
+      - name: Report failing test names
+        if: failure() && hashFiles('results.xml') != ''
+        shell: python
+        run: |
+          import xml.etree.ElementTree as ET
+          for case in ET.parse("results.xml").iter("testcase"):
+              if case.find("failure") is not None or case.find("error") is not None:
+                  print(f"::error::{case.get('classname')}::{case.get('name')}")
       - run: python examples/demo.py demo-output
+      - run: python examples/construction.py construction-output
       - if: runner.os == 'Linux'
         run: |
           ruff check src tests examples

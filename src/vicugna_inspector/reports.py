@@ -1,6 +1,7 @@
 """Static, offline views of a single report/v1 object."""
 
 import json
+from decimal import Decimal
 from html import escape
 from importlib.resources import files
 
@@ -63,6 +64,26 @@ REASONS = {
     "DUPLICATE_ID": "ID重複",
     "INVALID_ID": "不正なID",
     "TYPE_MISMATCH": "型の不一致",
+    "TAX_UNKNOWN": "税区分不明",
+    "CONTEXT_UNKNOWN": "比較条件不明",
+    "CONTEXT_MISMATCH": "比較条件の不一致",
+    "INVALID_AMOUNT": "金額の形式が不明",
+    "INVALID_DATE": "日付の形式が不明",
+    "MOVED": "位置の移動",
+    "FORMULA": "数式・計算根拠未確認",
+    "EXTERNAL_REFERENCE": "外部参照・未確認",
+    "CELL_ERROR": "セルのエラー",
+    "UNSUPPORTED_CELL": "未対応のセル形式",
+    "UNCERTAIN_LOCATIONS": "未確認箇所あり",
+    "TRACKED_CHANGE": "変更履歴",
+    "COMPLEX_LAYOUT": "複雑な配置",
+    "IMAGE_PAGE": "画像ページ",
+    "NO_TEXT": "テキストなし",
+    "AMBIGUOUS_ORDER": "読み順不明",
+    "WRONG_ROLE": "確認者の役割違い",
+    "WRONG_FILES": "対象ファイルの組み合わせ違い",
+    "WRONG_CONTENT": "ファイルの内容ハッシュ違い",
+    "REJECTED": "レビューでの指摘",
 }
 ACTIONS = {
     "none": "追加作業なし",
@@ -73,6 +94,11 @@ ACTIONS = {
     "verify": "出所を独立に検証する",
     "revise": "修正して再確認する",
     "inspect_source": "原本と読取範囲を確認する",
+    "confirm_tax": "税区分を確認する",
+    "confirm_context": "案件・期間・単位などの比較条件を確認する",
+    "choose_location": "候補位置から対応先を指定する",
+    "request_review": "対象版のレビューを依頼する",
+    "review_amount": "見積条件と原本を確認し、訂正先を決める",
 }
 
 
@@ -102,6 +128,8 @@ def redact(report: dict) -> dict:
         "items": [],
         **_counts(report, ["submitted_successes"]),
     }
+    if report["approval"].get("kind") == "decision":
+        result["approval"]["kind"] = "decision"
     for field in ("coverage", "optional_coverage"):
         result[field] = _counts(report.get(field) or {}, ["required", "satisfied"]) or None
     if changes := report.get("changes"):
@@ -140,7 +168,8 @@ def _summary(report):
     status = STATUS[report["status"]]
     coverage = report.get("coverage")
     approval = report["approval"]
-    pending = approval["state"] == "pending"
+    approval_label = "決裁" if approval.get("kind") == "decision" else "正式承認"
+    approval_state = approval_label + "待ち" if approval["state"] == "pending" else "不明"
     info = "共有版 · 識別情報を非表示" if report.get("shared") else "ローカル版"
     mode = "探索" if report["status"] == "no_plan" else "検査"
     meta = ""
@@ -164,16 +193,28 @@ def _summary(report):
             f"<small>任意項目 {_text(optional['satisfied'])}/{_text(optional['required'])}</small>"
         )
     records = ""
-    if "submitted_successes" in report and mode == "検査":
+    if report.get("submitted_successes") or any(i.get("rule") == "test" for i in report["items"]):
         records = f"<small>提出成功記録 {_text(report['submitted_successes'])}件</small>"
-    source = _text(approval.get("source", "承認記録なし")) if not report.get("shared") else ""
+    if reviews := [i for i in report["items"] if i.get("rule") == "review"]:
+        ids = {
+            (r.get("source"), r["record"])
+            for i in reviews
+            for field in ("accepted", "excluded")
+            for r in i.get(field, [])
+        }
+        records += f"<small>レビュー記録 {len(ids)}件</small>"
+    source = (
+        _text(approval.get("source", approval_label + "記録なし"))
+        if not report.get("shared")
+        else ""
+    )
     return f"""
 <header><div><b>Vicugna Inspector</b><span>{info}</span></div></header>
 <main><div class="title"><h1>{mode}レポート</h1>{meta}</div>
 <div class="summary">
   <div><span>必須条件の充足</span>{score}</div>
   <div><span>証跡の出所</span><strong>出所未検証</strong>{records}</div>
-  <div><span>正式承認</span><strong>{"正式承認待ち" if pending else "不明"}</strong><small>{source}</small></div>
+  <div><span>{approval_label}</span><strong>{approval_state}</strong><small>{source}</small></div>
 </div>"""
 
 
@@ -195,6 +236,65 @@ def _exclusions(indexed):
     return f"<aside><b>成功記録を除外した項目</b>{''.join(chips)}</aside>"
 
 
+LOCATION_FIELDS = {
+    "sheet": "シート",
+    "cell": "セル",
+    "page": "ページ",
+    "table": "表",
+    "row": "行",
+    "column": "列",
+    "heading": "見出し",
+    "paragraph": "段落",
+    "line": "行",
+    "x": "X",
+    "y": "Y",
+    "label": "項目",
+}
+
+
+def _location(location):
+    fields = []
+    if field := location.get("field"):
+        labels = {
+            "left": "左",
+            "right": "右",
+            "project": "案件",
+            "period": "期間",
+            "scope": "対象範囲",
+            "unit": "単位",
+            "tax": "税区分",
+            "source": "対象",
+        }
+        fields.append(" / ".join(_text(labels.get(part, part)) for part in field.split(".")))
+    if "path" in location:
+        fields.append(f"<code>{_text(location['path'])}</code>")
+    for key, label in LOCATION_FIELDS.items():
+        if key in location:
+            fields.append(f"{label} {_text(location[key])}")
+    if reason := location.get("reason"):
+        fields.append(_text(REASONS.get(reason, reason)))
+    if "has_cache" in location:
+        fields.append("保存値あり" if location["has_cache"] else "保存値なし")
+    return " ・ ".join(fields)
+
+
+def _positions(item):
+    parts = []
+    for key, label in (("sources", "照合位置"), ("candidates", "候補位置")):
+        if entries := item.get(key):
+            rows = "".join(f"<li>{_location(entry)}</li>" for entry in entries)
+            parts.append(f'<div class="positions"><b>{label}</b><ul>{rows}</ul></div>')
+    return "".join(parts)
+
+
+def _difference(item):
+    if item.get("difference") is None:
+        return ""
+    unit = "円" if item["unit"] == "JPY" else _text(item["unit"])
+    amount = format(Decimal(item["difference"]), ",f")
+    return f'　<span class="difference">差額 {amount} {unit}</span>'
+
+
 def _scope(manifest):
     counts = manifest["counts"]
     chips = "".join(
@@ -204,7 +304,18 @@ def _scope(manifest):
     for entry in manifest.get("files", []):
         state = FILES[entry["status"]]
         reason = entry.get("reason") or ""
-        listing += f"<li><code>{_text(entry['path'])}</code>　{state}　{_text(reason)}</li>"
+        reason = REASONS.get(reason, reason)
+        count = f"　読取位置 {_text(entry['locations'])}件" if "locations" in entry else ""
+        notes = ""
+        if issues := entry.get("issues"):
+            positions = "".join(f"<li>{_location(issue)}</li>" for issue in issues)
+            notes = f'<ul class="issues">{positions}</ul>'
+        if sample := entry.get("sample"):
+            positions = "".join(f"<li>{_location(row)}</li>" for row in sample)
+            notes += f"<details><summary>読取位置の例</summary><ul>{positions}</ul></details>"
+        listing += (
+            f"<li><code>{_text(entry['path'])}</code>　{state}　{_text(reason)}{count}{notes}</li>"
+        )
     details = (
         f"<details><summary>一覧と理由</summary><ul>{listing}</ul></details>" if listing else ""
     )
@@ -256,6 +367,14 @@ def _findings(report):
     )
 
 
+def _work_locations(item):
+    # Show the principal locations before the detail disclosure. Keep context in the detail.
+    entries = [s for s in item.get("sources", []) if "." not in s.get("field", "")]
+    if not entries:
+        return ""
+    return f'<small class="sources">{"<br>".join(_location(s) for s in entries[:2])}</small>'
+
+
 def _actions(indexed):
     """Group by work unit. Only generated numeric selectors enter the stylesheet."""
     groups = {}
@@ -301,7 +420,8 @@ def _actions(indexed):
             state = STATES[item["state"]]
             rows.append(
                 f'<li class="role{roles.get(role, "")} {tags}"><div><a href="#item{n}">'
-                f"{_text(item['id'])}</a>{_context(item)}</div><b>{state}</b><span>{_text(reasons_text)}</span></li>"
+                f"{_text(item['id'])}</a>{_context(item)}</div><b>{state}{_difference(item)}</b>"
+                f"<span>{_text(reasons_text)}</span>{_work_locations(item)}</li>"
             )
         name = _text(ACTIONS.get(action, action))
         cards.append(
@@ -346,7 +466,15 @@ def _records(item):
     for field, label in (("accepted", "採用"), ("excluded", "除外")):
         for record in item.get(field, []):
             name = record["record"]
-            result = captions.get(record.get("result"), "")
+            if "decision" in record:
+                decision = {"accepted": "確認済み", "rejected": "指摘あり"}[record["decision"]]
+                reviewer = _text(record["reviewer"])
+                role = _text(record["reviewer_role"])
+                stamp = _text(record["timestamp"])
+                version = _text(record["target"][:12])
+                result = f"{decision}　{role} / {reviewer}　{stamp}　対象版 {version}"
+            else:
+                result = captions.get(record.get("result"), "")
             reason = record.get("reason", "")
             message = REASONS.get(reason, reason)
             rows.append(f"<li>{label}　<code>{_text(name)}</code>　{result}　{_text(message)}</li>")
@@ -354,7 +482,16 @@ def _records(item):
 
 
 def _context(item):
+    rules = {
+        "business.equal": "値の照合",
+        "business.order": "日付の順序",
+        "business.filled": "記入確認",
+        "business.amount": "金額照合",
+        "review": "レビュー",
+    }
     parts = []
+    if rule := rules.get(item.get("rule")):
+        parts.append(rule)
     if item.get("environment", "default") != "default":
         parts.append(f"環境 {_text(item['environment'])}")
     if item.get("scope", ".") != ".":
@@ -377,15 +514,19 @@ def _evidence(indexed):
         excluded = item.get("excluded_count", len(item.get("excluded", [])))
         role = item["next"].get("role")
         label = ACTIONS.get(item["next"]["action"], "要確認")
+        if reasons and item["state"] == "satisfied" and excluded:
+            reasons = f"除外理由　{reasons}"
         if "DUPLICATE" in _codes(item) and item["state"] == "satisfied":
             label = "重複分の再試験は不要です"
         if role:
             label = f"{_text(role)}　{label}"
+        if reviewer := item.get("reviewer_role"):
+            label += f"　必要な確認者の役割　{_text(reviewer)}"
         rows.append(
             f'<details id="item{n}"><summary><b>{_text(item["id"])}</b>{_context(item)}　{kind}　'
-            f"{state}　採用 {accepted}・除外 {excluded}　{_text(reasons)}</summary>"
+            f"{state}{_difference(item)}　採用 {accepted}・除外 {excluded}　{_text(reasons)}</summary>"
             f"<p>{label}　{' → '.join(map(_text, item.get('links', [])))}</p>"
-            f"{_records(item)}{_details('位置と実行情報', item)}</details>"
+            f"{_positions(item)}{_records(item)}{_details('位置と実行情報', item)}</details>"
         )
     return f"<section><h2>項目ごとの判定と証跡</h2>{''.join(rows)}</section>"
 
@@ -408,7 +549,7 @@ def render(report: dict) -> str:
     hint = ""
     if report["status"] not in ("no_plan", "no_items"):
         hint = (
-            "<p>実行記録を追加するには <code>check</code> に <code>--evidence</code> を追加指定してください。"
+            "<p><code>check</code> に試験記録は <code>--evidence</code>、レビュー記録は <code>--review</code> で指定できます。"
             "原本を変更した場合は <code>lock</code> で対象版を固定し直してください。</p>"
         )
     return f"""<!doctype html>

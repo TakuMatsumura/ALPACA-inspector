@@ -1,0 +1,43 @@
+schema: vicugna-inspector.plan/v1
+id: repairs
+root: ./target
+scope_complete: true
+checks:
+  - id: C01
+    rule: business.equal
+    left: {path: request.docx, label: 案件番号}
+    right: {path: quote.xlsx, sheet: 表紙, cell: B4}
+  - id: C02
+    rule: business.order
+    left: {path: request.docx, label: 工期開始}
+    right: {path: request.docx, label: 工期終了}
+  - id: C03
+    rule: business.filled
+    source: {path: request.docx, label: 担当部署}
+    reject: [TBD, 未定]
+  - id: C04
+    role: 起案者
+    rule: business.amount
+    left: {path: request.docx, label: 申請額}
+    right: {path: quote.xlsx, sheet: 集計, cell: F18}
+    context:
+      project:
+        left: {path: request.docx, label: 案件番号}
+        right: {path: quote.xlsx, sheet: 表紙, cell: B4}
+      period:
+        left: {path: request.docx, label: 工期}
+        right: {path: quote.xlsx, sheet: 表紙, cell: B5}
+      unit:
+        left: {path: request.docx, label: 通貨}
+        right: {path: quote.xlsx, sheet: 表紙, cell: B6}
+      tax:
+        left: {path: request.docx, label: 税区分}
+        right: {path: quote.xlsx, sheet: 表紙, cell: B7}
+      scope:
+        left: {path: request.docx, label: 工事範囲}
+        right: {path: quote.xlsx, sheet: 表紙, cell: B8}
+  - id: C05
+    role: 技術担当
+    rule: review
+    reviewer_role: technical
+    paths: [request.docx, quote.xlsx]
