@@ -41,7 +41,13 @@ def _selector(source):
     ):
         raise ValueError("Expected the confirmed file SHA-256")
     if ext == ".csv":
-        valid = keys == {"row", "column"}
+        valid = keys in ({"row", "column"}, {"key", "column"}, {"key", "row", "column"})
+        if "key" in keys:
+            key = source["key"]
+            if not isinstance(key, dict) or set(key) != {"column", "value"}:
+                raise ValueError("Expected CSV key column and value")
+            rules._string(key["column"])
+            rules._string(key["value"])
     elif ext == ".xlsx":
         valid = keys == {"sheet", "cell"} and re.fullmatch(
             "[A-Z]{1,3}[1-9][0-9]{0,6}", rules._string(source["cell"])
@@ -62,7 +68,7 @@ def _selector(source):
         valid = False
     if not valid:
         raise ValueError("Invalid business document selector")
-    for key in keys:
+    for key in keys - {"key"}:
         if key in {"heading", "label", "sheet", "cell"} or (ext == ".csv" and key == "column"):
             rules._string(source[key])
         elif type(source[key]) is not int or source[key] < 1:
@@ -144,6 +150,13 @@ def _resolve(field, selector, previous, files, manifest, documents, item):
     rows = documents[path]
     semantic = {k: v for k, v in selector.items() if k in {"heading", "label"}}
     coordinates = _position(selector)
+    if "key" in selector:
+        key = selector["key"]
+        row_ids = {
+            r["row"] for r in rows if r["column"] == key["column"] and r["value"] == key["value"]
+        }
+        rows = [r for r in rows if r["row"] in row_ids]
+        semantic = {"column": selector["column"]}
     confirmed = selector.get("confirmed_sha256") == anchor["sha256"]
     # A previous position is a hint, not a tie-breaker for duplicate labels.
     query = semantic if semantic and not confirmed else semantic | coordinates

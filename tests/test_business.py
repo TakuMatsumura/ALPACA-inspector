@@ -219,3 +219,26 @@ def test_date_boundary(tmp_path, end, code):
         "right": {**source, "column": "to"},
     }
     run_check(tmp_path, check, expected=code)
+
+
+def test_a14_csv_key_retains_candidates_on_reorder_and_duplicate(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    csv_path = docs / "ref.csv"
+    csv_path.write_bytes(b"id,team\nA,Legal\nB,QA\n")
+    check = {
+        "id": "Q",
+        "rule": "business.filled",
+        "source": {"path": "ref.csv", "key": {"column": "id", "value": "B"}, "column": "team"},
+    }
+    first = run_check(tmp_path, check, "first")
+    assert first["items"][0]["sources"][0]["row"] == 3
+    assert first["manifest"]["files"][0]["sample"][0] == {"row": 2, "column": "id"}
+    assert "Legal" not in json.dumps(first)
+    csv_path.write_bytes(b"id,team\nB,QA\nA,Legal\n")
+    moved = run_check(tmp_path, check, "moved", "first", 1)
+    assert moved["items"][0]["candidates"][0]["row"] == 2
+    csv_path.write_bytes(b"id,team\nB,QA\nB,Legal\n")
+    duplicate = run_check(tmp_path, check, "duplicate", "moved", 1)
+    assert duplicate["items"][0]["reasons"] == ["AMBIGUOUS"]
+    assert [p["row"] for p in duplicate["items"][0]["candidates"]] == [2, 3]

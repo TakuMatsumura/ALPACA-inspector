@@ -124,7 +124,11 @@ def _business_file(path, raw, digest, documents, ext):
     ]
     state = "partial" if issues else "parsed"
     info = _entry(path, state, "UNCERTAIN_LOCATIONS" if issues else None, len(raw), digest)
-    info.update(locations=len(rows), issues=issues)
+    sample = [
+        {k: v for k, v in row.items() if k not in {"value", "label", "heading"}}
+        for row in islice((r for r in rows if not r.get("reason")), 8)
+    ]
+    info.update(locations=len(rows), issues=issues, sample=sample)
     return info
 
 

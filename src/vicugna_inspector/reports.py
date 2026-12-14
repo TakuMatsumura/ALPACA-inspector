@@ -310,6 +310,9 @@ def _scope(manifest):
         if issues := entry.get("issues"):
             positions = "".join(f"<li>{_location(issue)}</li>" for issue in issues)
             notes = f'<ul class="issues">{positions}</ul>'
+        if sample := entry.get("sample"):
+            positions = "".join(f"<li>{_location(row)}</li>" for row in sample)
+            notes += f"<details><summary>読取位置の例</summary><ul>{positions}</ul></details>"
         listing += (
             f"<li><code>{_text(entry['path'])}</code>　{state}　{_text(reason)}{count}{notes}</li>"
         )
