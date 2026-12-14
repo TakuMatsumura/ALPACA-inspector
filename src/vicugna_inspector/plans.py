@@ -11,7 +11,7 @@ from . import readers, rules, sources
 PLAN = "vicugna-inspector.plan/v1"
 LOCK = "vicugna-inspector.lock/v1"
 MAPPING = "vicugna-inspector.mapping/v1"
-RULESET = "0.1.0"
+RULESET = "0.2.0"
 
 
 def digest(value):
@@ -72,6 +72,14 @@ def _check(check):
         classname, _, name = _string(check.get("test")).partition("::")
         if set(check) - rules.COMMON - {"test"} or not classname.strip() or not name.strip():
             raise ValueError("Expected test: classname::name")
+    elif check["rule"] == "review":
+        from .reviews import validate as validate_review
+
+        validate_review(check)
+    elif check["rule"].startswith("business."):
+        from .business import validate as validate_business
+
+        validate_business(check)
     else:
         rules.validate(check)
 

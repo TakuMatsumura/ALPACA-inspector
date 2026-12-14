@@ -44,6 +44,13 @@ def parser():
                 default=[],
                 help="Run metadata file (repeatable)",
             )
+            sub.add_argument(
+                "--review",
+                action="append",
+                type=Path,
+                default=[],
+                help="Human review record (repeatable)",
+            )
             sub.add_argument("--approval", type=Path, help="External pending record")
             sub.add_argument(
                 "--previous", type=Path, help="Compare with a previous local report.json"
@@ -112,9 +119,11 @@ def _run(args):
         report = core.scan(sources.discover(root)[0])
     else:
         lock, root, manifest, documents = plans.reopen(args.lock)
-        for path in [*args.evidence, args.previous, args.approval]:
+        for path in [*args.evidence, *args.review, args.previous, args.approval]:
             if path:
                 plans.outside(path, root)
+        from . import reviews
+
         report = core.check(
             lock,
             manifest,
@@ -123,6 +132,7 @@ def _run(args):
             plans.read(args.approval) if args.approval else None,
             plans.read(args.previous) if args.previous else None,
             datetime.datetime.now(datetime.UTC).date(),
+            review_records=reviews.load(args.review),
         )
     code = core.exit_code(report)
     if args.shared:
