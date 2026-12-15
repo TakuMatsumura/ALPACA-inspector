@@ -1,0 +1,87 @@
+{
+  "booking": {
+    "approval": {"state": "pending", "source": "demo-workflow"},
+    "common": {
+      "T01": ["satisfied", [], "none", "QA", ["current/000001"], []],
+      "T02": ["satisfied", [], "none", "QA", ["current/000002"], []],
+      "T03": ["satisfied", [], "none", "QA", ["current/000003"], []],
+      "T04": ["satisfied", [], "none", "QA", ["current/000004"], []],
+      "T05": ["satisfied", [], "none", "QA", ["current/000005"], []],
+      "T06": ["satisfied", [], "none", "QA", ["current/000006"], []],
+      "T07": ["satisfied", [], "none", "QA", ["current/000007"], []],
+      "T08": ["satisfied", [], "none", "QA", ["current/000008"], []],
+      "T09": ["satisfied", ["DUPLICATE"], "none", "QA", ["current/000009"], [["current/000010", "DUPLICATE"]]]
+    },
+    "initial": {
+      "code": 1, "coverage": [9, 12], "submitted": 12,
+      "items": {
+        "T10": ["missing_evidence", ["WRONG_TARGET"], "rerun", "QA", [], [["prior/000001", "WRONG_TARGET"]]],
+        "T11": ["missing_evidence", ["WRONG_TARGET"], "rerun", "QA", [], [["prior/000002", "WRONG_TARGET"]]],
+        "T12": ["missing_evidence", ["NO_RECORD"], "collect", "QA", [], []]
+      }
+    },
+    "final": {
+      "code": 0, "coverage": [12, 12], "submitted": 15,
+      "items": {
+        "T10": ["satisfied", ["WRONG_TARGET"], "none", "QA", ["additional/000001"], [["prior/000001", "WRONG_TARGET"]]],
+        "T11": ["satisfied", ["WRONG_TARGET"], "none", "QA", ["additional/000002"], [["prior/000002", "WRONG_TARGET"]]],
+        "T12": ["satisfied", [], "none", "QA", ["additional/000003"], []]
+      }
+    }
+  },
+  "construction": {
+    "approval": {"state": "pending", "kind": "decision", "source": "demo-workflow"},
+    "common": {
+      "C01": ["satisfied", [], "none", "author", ["C01"], []],
+      "C02": ["satisfied", [], "none", "author", ["C02"], []],
+      "C03": ["satisfied", [], "none", "author", ["C03"], []]
+    },
+    "initial": {
+      "code": 1, "coverage": [3, 5], "submitted": 0, "difference": "2000000",
+      "items": {
+        "C04": ["mismatch", ["VALUE_MISMATCH"], "review_amount", "起案者", [], [["C04", "VALUE_MISMATCH"]]],
+        "C05": ["missing_evidence", ["WRONG_TARGET"], "request_review", "技術担当", [], [["tech-01", "WRONG_TARGET"]]]
+      }
+    },
+    "corrected": {
+      "code": 1, "coverage": [4, 5], "submitted": 0, "difference": "0",
+      "items": {
+        "C04": ["satisfied", [], "none", "起案者", ["C04"], []],
+        "C05": ["missing_evidence", ["WRONG_TARGET"], "request_review", "技術担当", [], [["tech-01", "WRONG_TARGET"]]]
+      }
+    },
+    "final": {
+      "code": 0, "coverage": [5, 5], "submitted": 0, "difference": "0",
+      "items": {
+        "C04": ["satisfied", [], "none", "起案者", ["C04"], []],
+        "C05": ["satisfied", ["WRONG_TARGET"], "none", "技術担当", ["tech-02"], [["tech-01", "WRONG_TARGET"]]]
+      }
+    }
+  },
+  "packages": {
+    "approval": {"state": "unknown"},
+    "common": {
+      "POLICY": ["satisfied", [], "none", "author", ["policy.md"], []],
+      "APPENDIX": ["mismatch", ["MISSING_FILE"], "revise", "author", [], [["shared/guide.md", "MISSING_FILE"]]],
+      "T01/api": ["missing_evidence", ["WRONG_SCOPE"], "collect", "QA", [], [["alpha/000001", "WRONG_SCOPE"]]]
+    },
+    "mixed": {
+      "code": 2, "coverage": [2, 7], "submitted": 2,
+      "items": {
+        "T01/web": ["satisfied", [], "none", "QA", ["alpha/000001"], []],
+        "T02/web": ["indeterminate", ["UNKNOWN_RESULT"], "inspect_source", "QA", [], [["other/000001", "UNKNOWN_RESULT"]]],
+        "T03/web": ["review", ["CONFLICT", "FAILURE"], "review", "QA", [], [["alpha/000002", "FAILURE"], ["retry/000001", "CONFLICT"]]],
+        "T04/web": ["missing_evidence", ["SKIPPED"], "rerun", "QA", [], [["other/000002", "SKIPPED"]]]
+      }
+    },
+    "strict": {
+      "code": 2, "coverage": [1, 7], "submitted": 2,
+      "items": {
+        "T01/web": ["indeterminate", ["UNVERIFIED"], "verify", "QA", [], [["alpha/000001", "UNVERIFIED"]]],
+        "T02/web": ["indeterminate", ["UNKNOWN_RESULT", "UNVERIFIED"], "inspect_source", "QA", [], [["other/000001", "UNKNOWN_RESULT"]]],
+        "T03/web": ["indeterminate", ["UNVERIFIED"], "verify", "QA", [], [["alpha/000002", "UNVERIFIED"], ["retry/000001", "UNVERIFIED"]]],
+        "T04/web": ["indeterminate", ["UNVERIFIED"], "verify", "QA", [], [["other/000002", "UNVERIFIED"]]]
+      }
+    }
+  }
+}

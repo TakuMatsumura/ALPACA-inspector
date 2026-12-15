@@ -1,0 +1,343 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:vicugna-inspector:plan:v1",
+  "title": "Vicugna Inspector plan v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "id", "root", "checks"],
+  "properties": {
+    "schema": {"const": "vicugna-inspector.plan/v1"},
+    "id": {"$ref": "#/$defs/text"},
+    "root": {"$ref": "#/$defs/text"},
+    "scope_complete": {"type": "boolean"},
+    "include": {"type": "array", "items": {"$ref": "#/$defs/path"}, "uniqueItems": true},
+    "exclude": {"type": "array", "items": {"$ref": "#/$defs/path"}, "uniqueItems": true},
+    "mapping": {"$ref": "#/$defs/text"},
+    "requirements": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true},
+    "execution": {"enum": ["suite", "individual"]},
+    "retry": {"enum": ["review", "latest"]},
+    "require_verified": {"type": "boolean"},
+    "change_reason": {"$ref": "#/$defs/text"},
+    "checks": {"type": "array", "items": {"$ref": "#/$defs/check"}},
+    "packages": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "root"],
+        "properties": {
+          "id": {"$ref": "#/$defs/text"},
+          "root": {"$ref": "#/$defs/path"},
+          "depends_on": {"type": "array", "items": {"$ref": "#/$defs/path"}, "uniqueItems": true}
+        }
+      }
+    },
+    "ci": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["repository", "ref"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9][a-zA-Z0-9-]{0,38}/(?!\\.{1,2}$)[a-zA-Z0-9_.-]{1,100}$"
+        },
+        "ref": {"enum": ["head", "merge", "commit"]}
+      }
+    }
+  },
+  "if": {"required": ["ci"]},
+  "then": {
+    "properties": {
+      "checks": {"items": {"if": {"properties": {"rule": {"const": "test"}}}, "then": {"required": ["ci_job"]}}}
+    }
+  },
+  "else": {"properties": {"checks": {"items": {"not": {"required": ["ci_job"]}}}}},
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "not": {"pattern": "\\u0000"}},
+    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$", "maxLength": 64},
+    "path": {
+      "$ref": "#/$defs/text",
+      "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*//)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\]+$"
+    },
+    "key": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "key"],
+          "properties": {"path": {"$ref": "#/$defs/path"}, "key": {"$ref": "#/$defs/text"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "pointer"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path"},
+            "pointer": {"type": "string", "pattern": "^(?:/(?:[^~/]|~[01])*)*$"}
+          }
+        }
+      ]
+    },
+    "check": {
+      "type": "object",
+      "required": ["id", "rule"],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "required": {"type": "boolean"},
+        "applicable": {"enum": [true, false, "unknown"]},
+        "role": {"$ref": "#/$defs/text"},
+        "environment": {"$ref": "#/$defs/text"},
+        "scope": {"$ref": "#/$defs/text"},
+        "parameters": {"type": "object"},
+        "exception": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["owner", "reason", "expires"],
+          "properties": {
+            "owner": {"$ref": "#/$defs/text"},
+            "reason": {"$ref": "#/$defs/text"},
+            "expires": {"$ref": "#/$defs/text", "format": "date"}
+          }
+        }
+      },
+      "unevaluatedProperties": false,
+      "if": {"required": ["applicable"], "properties": {"applicable": {"const": false}}},
+      "then": {"required": ["exception"]},
+      "else": {"not": {"required": ["exception"]}},
+      "oneOf": [
+        {
+          "required": ["rule", "path"],
+          "properties": {"rule": {"const": "file.exists"}, "path": {"$ref": "#/$defs/path"}}
+        },
+        {
+          "required": ["rule", "source"],
+          "properties": {
+            "rule": {"const": "field.filled"},
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "label"],
+              "properties": {
+                "path": {"$ref": "#/$defs/path"},
+                "label": {"$ref": "#/$defs/text"},
+                "aliases": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true}
+              }
+            },
+            "reject": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true}
+          }
+        },
+        {
+          "required": ["rule", "source"],
+          "properties": {
+            "rule": {"const": "heading.exists"},
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "heading"],
+              "properties": {"path": {"$ref": "#/$defs/path"}, "heading": {"$ref": "#/$defs/text"}}
+            }
+          }
+        },
+        {
+          "required": ["rule", "source"],
+          "properties": {
+            "rule": {"const": "link.exists"},
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path", "reference"],
+              "properties": {"path": {"$ref": "#/$defs/path"}, "reference": {"$ref": "#/$defs/text"}}
+            }
+          }
+        },
+        {
+          "required": ["rule", "source", "text"],
+          "properties": {
+            "rule": {"const": "text.contains"},
+            "source": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["path"],
+              "properties": {"path": {"$ref": "#/$defs/path"}}
+            },
+            "text": {"$ref": "#/$defs/text"}
+          }
+        },
+        {
+          "required": ["rule", "source"],
+          "properties": {
+            "rule": {"const": "value.check"},
+            "source": {"$ref": "#/$defs/key"},
+            "type": {"enum": ["string", "number", "integer", "boolean", "object", "array", "null"]},
+            "enum": {"type": "array", "items": {}, "minItems": 1},
+            "equals": {}
+          }
+        },
+        {
+          "required": ["rule", "source"],
+          "properties": {
+            "rule": {"const": "ids.unique"},
+            "source": {"$ref": "#/$defs/key"},
+            "member": {"$ref": "#/$defs/text"}
+          }
+        },
+        {
+          "required": ["rule", "test"],
+          "properties": {
+            "rule": {"const": "test"},
+            "format": {"const": "pytest"},
+            "test": {"$ref": "#/$defs/text", "pattern": "\\S.*::.*\\S"}
+          }
+        },
+        {
+          "required": ["rule", "test", "format"],
+          "properties": {
+            "rule": {"const": "test"},
+            "format": {"const": "generic"},
+            "test": {"$ref": "#/$defs/text"},
+            "language": {"$ref": "#/$defs/text"},
+            "ci_job": {"$ref": "#/$defs/text"}
+          }
+        },
+        {
+          "required": ["rule", "paths", "reviewer_role"],
+          "properties": {
+            "rule": {"const": "review"},
+            "paths": {"type": "array", "items": {"$ref": "#/$defs/path"}, "uniqueItems": true, "minItems": 1},
+            "reviewer_role": {"$ref": "#/$defs/text"}
+          }
+        },
+        {
+          "required": ["rule", "source"],
+          "properties": {
+            "rule": {"const": "business.filled"},
+            "source": {"$ref": "#/$defs/selector"},
+            "reject": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true}
+          }
+        },
+        {
+          "required": ["rule", "left", "right"],
+          "properties": {
+            "rule": {"const": "business.equal"},
+            "left": {"$ref": "#/$defs/selector"},
+            "right": {"$ref": "#/$defs/selector"}
+          }
+        },
+        {
+          "required": ["rule", "left", "right"],
+          "properties": {
+            "rule": {"const": "business.order"},
+            "left": {"$ref": "#/$defs/selector"},
+            "right": {"$ref": "#/$defs/selector"}
+          }
+        },
+        {
+          "required": ["rule", "left", "right", "context"],
+          "properties": {
+            "rule": {"const": "business.amount"},
+            "left": {"$ref": "#/$defs/selector"},
+            "right": {"$ref": "#/$defs/selector"},
+            "context": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["project", "period", "unit", "tax", "scope"],
+              "properties": {
+                "project": {"$ref": "#/$defs/pair"},
+                "period": {"$ref": "#/$defs/pair"},
+                "unit": {"$ref": "#/$defs/pair"},
+                "tax": {"$ref": "#/$defs/pair"},
+                "scope": {"$ref": "#/$defs/pair"}
+              }
+            }
+          }
+        }
+      ]
+    },
+    "selector": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "column"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path", "pattern": "\\.[cC][sS][vV]$"},
+            "confirmed_sha256": {"$ref": "#/$defs/sha256"},
+            "row": {"type": "integer", "minimum": 1},
+            "column": {"$ref": "#/$defs/text"},
+            "key": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["column", "value"],
+              "properties": {"column": {"$ref": "#/$defs/text"}, "value": {"$ref": "#/$defs/text"}}
+            }
+          },
+          "anyOf": [{"required": ["row"]}, {"required": ["key"]}]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path", "sheet", "cell"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path", "pattern": "\\.[xX][lL][sS][xX]$"},
+            "confirmed_sha256": {"$ref": "#/$defs/sha256"},
+            "sheet": {"$ref": "#/$defs/text"},
+            "cell": {"type": "string", "pattern": "^[A-Z]{1,3}[1-9][0-9]{0,6}$"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path", "pattern": "\\.[dD][oO][cC][xX]$"},
+            "confirmed_sha256": {"$ref": "#/$defs/sha256"},
+            "heading": {"$ref": "#/$defs/text"},
+            "label": {"$ref": "#/$defs/text"},
+            "paragraph": {"type": "integer", "minimum": 1},
+            "table": {"type": "integer", "minimum": 1},
+            "row": {"type": "integer", "minimum": 1},
+            "column": {"type": "integer", "minimum": 1}
+          },
+          "oneOf": [
+            {
+              "required": ["table", "row", "column"],
+              "not": {"anyOf": [{"required": ["heading"]}, {"required": ["paragraph"]}]}
+            },
+            {
+              "not": {
+                "anyOf": [
+                  {"required": ["table"]},
+                  {"required": ["row"]},
+                  {"required": ["column"]},
+                  {"required": ["heading", "label"]}
+                ]
+              },
+              "anyOf": [{"required": ["label"]}, {"required": ["heading"]}, {"required": ["paragraph"]}]
+            }
+          ]
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path", "pattern": "\\.[pP][dD][fF]$"},
+            "confirmed_sha256": {"$ref": "#/$defs/sha256"},
+            "page": {"type": "integer", "minimum": 1},
+            "line": {"type": "integer", "minimum": 1},
+            "label": {"$ref": "#/$defs/text"}
+          },
+          "anyOf": [{"required": ["page", "line"]}, {"required": ["label"]}],
+          "dependentRequired": {"line": ["page"]}
+        }
+      ]
+    },
+    "pair": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["left", "right"],
+      "properties": {"left": {"$ref": "#/$defs/selector"}, "right": {"$ref": "#/$defs/selector"}}
+    }
+  }
+}

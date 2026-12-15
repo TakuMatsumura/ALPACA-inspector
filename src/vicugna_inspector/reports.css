@@ -26,6 +26,7 @@ header span { font-size: .82rem; color: #cee0f5 }
 .title { margin: 1.8rem 0 1rem; color: var(--muted); font-size: .88rem }
 h1, h2 { margin-right: auto; color: var(--ink); font-size: 1.1rem; letter-spacing: .035em }
 h1 { font-size: 1.62rem }
+h1 small { display: block; letter-spacing: normal; margin-top: .12rem }
 code, pre, a { font: .92em/1.6 ui-monospace, monospace }
 code { color: var(--muted) }
 .summary, section, article {
@@ -50,6 +51,8 @@ aside {
 .scope > div { font-size: .91rem; margin-top: .6rem; color: var(--muted) }
 .scope b { color: var(--ink); padding-left: .25rem }
 .scope summary, .scope li { font-size: .88rem }
+.warning { color: #7f4209; background: #fff5e6; padding: .6rem .8rem; border-radius: 6px }
+.warning b { color: inherit; padding: 0 }
 .jobs details { padding: .36rem 0 }
 .jobs p { margin: .44rem 0 }
 .impact > div { gap: .45rem .9rem }
@@ -116,3 +119,7 @@ footer { padding: 1.5rem 0 3rem; color: var(--muted); font-size: .86rem }
 .positions li, .issues li { margin: .25rem 0 }
 .rows .difference { color: #8c3a12 }
 .rows .sources { grid-column: 1 / -1; border-left: 2px solid var(--line); padding-left: .65rem }
+.workflow {
+  color: var(--ink); background: #e4f7f1; padding: .75rem 1rem; border-radius: 8px;
+}
+.workflow b { color: #005447 }

@@ -3,6 +3,7 @@
 import json
 from collections import Counter, defaultdict
 
+_MAX_PAIRS = 250_000
 _KNOWN = {"success", "failure", "error", "skipped"}
 
 
@@ -44,7 +45,8 @@ def _mismatch(check: dict, record: dict, target: str, plan_hash: str) -> str | N
         return "WRONG_SCOPE"
     if record["environment"] != check.get("environment", "default"):
         return "WRONG_ENVIRONMENT"
-    if _key(record["parameters"]) != _key(check.get("parameters", {})):
+    expected = check.get("parameters", {})
+    if (expected or record["parameters"]) and _key(record["parameters"]) != _key(expected):
         return "WRONG_PARAMETERS"
     return None
 
@@ -176,10 +178,27 @@ def evaluate(
     if execution not in {"individual", "suite"} or retry not in {"review", "latest"}:
         raise ValueError("Unsupported test policy")
     by_test = defaultdict(list)
-    for record in sorted(records, key=_key):
+    for record in records:
         if record.get("format", "pytest") != "generic" and record["result"] not in _KNOWN:
             raise ValueError("Unsupported test outcome")
         by_test[record["test"]].append(record)
+    # Bound the cross product when many planned scopes share one trial name.
+    pairs = sum(len(by_test.get(check["test"], ())) for check in checks)
+    if pairs > _MAX_PAIRS:
+        raise ValueError(f"Trial comparison limit exceeded ({pairs} pairs, maximum {_MAX_PAIRS})")
+    # Only histories for the same test need an ordering. For a generic run
+    # the canonical artifact hash and row number already determine the row.
+    for candidates in by_test.values():
+        if len(candidates) > 1:
+            if all(
+                r.get("format") == "generic" and "sha256" in r and "job_id" not in r
+                for r in candidates
+            ):
+                candidates.sort(
+                    key=lambda r: (r["source"], r["run_id"], r["attempt"], r["sha256"], r["record"])
+                )
+            else:
+                candidates.sort(key=_key)
     batches = []
     for check in checks:
         candidates = by_test[check["test"]]

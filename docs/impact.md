@@ -73,3 +73,19 @@ vicugna-inspector check next.lock.json --previous previous/report.json --out ful
 
 依存先の消失により全件検査に戻る場合も、依存宣言と削除パスを保存する。
 差分が使えないことで、計画の分母や CI の設定を変更しない。
+
+## v0.4 の比較用索引
+
+`check` の実行時に `--save-baseline` を加えると、比較可能なローカル判定結果について `report.html` と `report.json` に加えて `baseline.json` も保存できる。初回の計画案は `plan.json`、更新後の計画案は `next.json` とし、原本の入れ替えや変更の前後で別々に固定する。
+
+```sh
+vicugna-inspector lock plan.json --out first.lock.json
+vicugna-inspector check first.lock.json --results first-run.json --out first --save-baseline
+# 対象を更新し、新版を固定してから今回の試験結果を取得する
+vicugna-inspector lock next.json --out next.lock.json
+vicugna-inspector check next.lock.json --results next-run.json --previous first/baseline.json --incremental --out next --save-baseline
+```
+
+- 索引の形式は `vicugna-inspector.baseline/v1`。対象一覧、計画ハッシュ、規則版、全条件の識別子・状態・理由・位置、対象外の未解決項目を保持する。移動候補の再確認を引き継ぐ。採用・除外した個別の試験履歴は完全版にだけ保存する。
+- `--previous` は従来の `report.json` にも対応する。どちらを渡しても今回の対象と記録の照合は省略しない。索引が破損していたら処理を止めるので、保存済みの完全版で再試行する。チェックサムは破損検出用であり、出所の検証は行わない。
+- ローカル版は索引を含めて同じ機密性で扱う。共有版での生成と、共有版からの再検査はできない。出力先には新しいディレクトリを用いる。

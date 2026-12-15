@@ -39,5 +39,5 @@ checks:
   - id: C05
     role: 技術担当
     rule: review
-    reviewer_role: technical
+    reviewer_role: 技術審査員
     paths: [request.docx, quote.xlsx]

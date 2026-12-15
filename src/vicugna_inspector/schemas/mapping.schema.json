@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:vicugna-inspector:mapping:v1",
+  "title": "Vicugna Inspector mapping v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "bindings"],
+  "properties": {
+    "schema": {"const": "vicugna-inspector.mapping/v1"},
+    "bindings": {"type": "array", "items": {"$ref": "#/$defs/binding"}}
+  },
+  "$defs": {
+    "text": {"type": "string", "pattern": "\\S", "not": {"pattern": "\\u0000"}},
+    "path": {
+      "$ref": "#/$defs/text",
+      "maxLength": 4096,
+      "pattern": "^(?![A-Za-z]:)(?!/)(?!.*/$)(?!.*//)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\]+$"
+    },
+    "binding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "status", "source", "implementation", "tests"],
+      "properties": {
+        "id": {"$ref": "#/$defs/text"},
+        "status": {"enum": ["confirmed", "candidate"]},
+        "design": {"$ref": "#/$defs/text"},
+        "scope": {"$ref": "#/$defs/text"},
+        "source": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["path"],
+          "properties": {
+            "path": {"$ref": "#/$defs/path"},
+            "line": {"type": "integer", "minimum": 1},
+            "heading": {"$ref": "#/$defs/text"}
+          },
+          "not": {"required": ["line", "heading"]}
+        },
+        "implementation": {
+          "type": "array",
+          "items": {
+            "oneOf": [
+              {"$ref": "#/$defs/path"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {"path": {"$ref": "#/$defs/path"}, "line": {"type": "integer", "minimum": 1}}
+              }
+            ]
+          }
+        },
+        "tests": {"type": "array", "items": {"$ref": "#/$defs/text"}, "uniqueItems": true}
+      }
+    }
+  }
+}

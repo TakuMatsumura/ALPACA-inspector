@@ -7,10 +7,11 @@ python -m venv .venv
 source .venv/bin/activate
 python -m pip install -e ".[dev]"
 python -m pytest -q
-ruff check src tests examples
-ruff format --check src tests examples
+ruff check src tests examples tools
+ruff format --check src tests examples tools
 python examples/demo.py demo-output
 python -m build
+python tools/verify_distribution.py dist
 ```
 
 テストは合成例を一時ディレクトリに展開します。失敗・エラー・スキップの例は子プロセスで実際に作り、親の試験が採否を検証します。Git の有無やリンク作成権限によるスキップは結果に記載してください。デモ出力を使い回す場合は対象版の変更に注意してください。Git のコミットが変わるとリポジトリ内の対象には再固定が必要です。
@@ -29,3 +30,5 @@ python -m build
 v0.2 では `python examples/construction.py construction-output` も確認します。合成文書の検証には [工事稟議の期待値](docs/v02-acceptance.md) を使います。出力先は毎回新規に指定してください。
 
 v0.3 では `python examples/monorepo.py monorepo-output` と `python examples/actions.py actions-output` を実行し、[A21〜A25 の期待値](docs/v03-acceptance.md) と照合します。前者の再生に Node.js は不要です。後者には Git が必要です。どちらも GitHub の認証やワークフローの変更を必要としません。
+
+v0.4 は [検証計画と結果](docs/v04-acceptance.md) を参照してください。`python examples/extensions.py extension-demo` で版付きデータを照合し、[ブラウザでの安全性確認](docs/output-safety.md)、[正解との照合](docs/reproducibility.md)、[性能測定](docs/performance.md)、[別環境への導入確認](docs/distribution-review.md) を分けて実施します。初見利用の観察記録はチェックアウトと配布物の外に置いてください。

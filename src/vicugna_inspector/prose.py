@@ -10,6 +10,7 @@ from pypdf import PdfReader, apply_configuration, mult
 from pypdf.errors import PyPdfError
 
 from .ooxml import open_package, xml
+from .readers import ActiveContentError, AnalysisLimitError, ExpansionLimitError
 
 _W = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _EDITS = {
@@ -164,7 +165,7 @@ def _docx(raw):
             for record in records[start:]:
                 record.update(value="", reason="TRACKED_CHANGE" if in_move else "COMPLEX_LAYOUT")
         if len(records) > _MAX_ROWS:
-            raise ValueError("DOCX record limit exceeded")
+            raise AnalysisLimitError("DOCX record limit exceeded")
     return records
 
 
@@ -199,7 +200,7 @@ def _pdf_page(page, number, content):
     if content is None:
         return hold("NO_TEXT")
     if len(content.get_data()) > _MIB:
-        raise ValueError("Oversized PDF page")
+        raise ExpansionLimitError("Oversized PDF page")
     operators = {operator for _, operator in content.operations}
     if operators & {b"Do", b"INLINE IMAGE"}:
         # Never render or recurse into an embedded form. Only identify image
@@ -233,7 +234,7 @@ def _pdf_page(page, number, content):
 
     text = page.extract_text(visitor_operand_before=before)
     if len(text) > 64 * 1024:
-        raise ValueError("Oversized PDF text")
+        raise AnalysisLimitError("Oversized PDF text")
     lines = [line.strip() for line in text.splitlines() if line.strip()]
     if not lines:
         return hold("NO_TEXT")
@@ -262,7 +263,7 @@ def _pdf_page(page, number, content):
 
 def _pdf(raw):
     if len(raw) > 8 * _MIB:
-        raise ValueError("Oversized PDF")
+        raise AnalysisLimitError("Oversized PDF")
     with (
         _pdf_diagnostics(),
         apply_configuration(
@@ -278,19 +279,32 @@ def _pdf(raw):
     ):
         try:
             reader = PdfReader(BytesIO(raw), strict=True, xref_stream_maximum_entries=100_000)
-            if reader.is_encrypted or not 1 <= len(reader.pages) <= 256:
-                raise ValueError("Encrypted PDF or unsupported page count")
+            if reader.is_encrypted:
+                raise ValueError("Encrypted PDF")
+            catalog = reader.root_object
+            names = catalog["/Names"].get_object() if "/Names" in catalog else {}
+            if (
+                "/AA" in catalog
+                or "/JavaScript" in names
+                or "/EmbeddedFiles" in names
+                or ("/OpenAction" in catalog and isinstance(catalog["/OpenAction"], dict))
+            ):
+                raise ActiveContentError("Unsupported PDF actions or attachments")
+            if not 1 <= len(reader.pages) <= 256:
+                raise AnalysisLimitError("Unsupported PDF page count")
             records = []
             remaining = 16 * _MIB
             for number, page in enumerate(reader.pages, 1):
+                if "/AA" in page:
+                    raise ActiveContentError("Unsupported PDF page action")
                 content = page.get_contents()
                 if content is not None:
                     remaining -= len(content.get_data())
                     if remaining < 0:
-                        raise ValueError("PDF content limit exceeded")
+                        raise ExpansionLimitError("PDF content limit exceeded")
                 records.extend(_pdf_page(page, number, content))
                 if len(records) > _MAX_ROWS:
-                    raise ValueError("PDF record limit exceeded")
+                    raise AnalysisLimitError("PDF record limit exceeded")
             return records
         except (
             PyPdfError,

@@ -9,6 +9,8 @@ from zipfile import ZIP_DEFLATED, ZIP_STORED, BadZipFile, ZipFile
 
 from defusedxml import ElementTree
 
+from .readers import ActiveContentError, AnalysisLimitError, ExpansionLimitError
+
 _MAX_PARTS = 1024
 _MAX_PART = 8 * 1024 * 1024
 _MAX_TOTAL = 24 * 1024 * 1024
@@ -20,16 +22,24 @@ _MAX_DEPTH = 128
 def open_package(raw: bytes, *, document: str | None = None):
     """Validate the entire directory before granting access to any package part."""
     if len(raw) > _MAX_PART:
-        raise ValueError("Office package too large")
+        raise ExpansionLimitError("Office package too large")
     try:
         with ZipFile(io.BytesIO(raw)) as package:
             seen = set()
             total = 0
             if len(package.infolist()) > _MAX_PARTS:
-                raise ValueError("Too many package parts")
+                raise ExpansionLimitError("Too many package parts")
             for part in package.infolist():
                 name = unquote(part.filename, errors="strict").casefold()
                 total += part.file_size
+                if part.file_size > _MAX_PART or total > _MAX_TOTAL:
+                    raise ExpansionLimitError("Office expansion budget exceeded")
+                if (
+                    name.endswith("/vbaproject.bin")
+                    or "/embeddings/" in name
+                    or "/activex/" in name
+                ):
+                    raise ActiveContentError("Unsupported active or embedded document")
                 if (
                     part.filename != part.orig_filename
                     or any(c in name for c in ("\\", ":", "\x00"))
@@ -38,8 +48,6 @@ def open_package(raw: bytes, *, document: str | None = None):
                     or stat.S_ISLNK(part.external_attr >> 16)
                     or part.flag_bits & 1
                     or part.compress_type not in (ZIP_DEFLATED, ZIP_STORED)
-                    or part.file_size > _MAX_PART
-                    or total > _MAX_TOTAL
                 ):
                     raise ValueError("Unsafe, ambiguous or oversized Office package")
                 seen.add(name)
@@ -61,7 +69,7 @@ def xml(package: ZipFile, name: str):
                     depth += 1
                     count += 1
                     if depth > _MAX_DEPTH or count > _MAX_ELEMENTS:
-                        raise ValueError("Office XML limit exceeded")
+                        raise AnalysisLimitError("Office XML limit exceeded")
                 else:
                     depth -= 1
             return parser.root

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "vicugna-inspector"
-version = "0.3.0"
+version = "0.4.0"
 description = "Offline inspection of documents and version-bound test evidence"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,13 +16,13 @@ dependencies = ["PyYAML>=6.0.2,<7", "defusedxml>=0.7.1,<1", "pypdf>=6.21.4,<7"]
 vicugna-inspector = "vicugna_inspector.cli:main"
 
 [project.optional-dependencies]
-dev = ["pytest>=8,<10", "build>=1,<2", "ruff>=0.12,<1"]
+dev = ["pytest>=8,<10", "build>=1,<2", "ruff>=0.12,<1", "jsonschema>=4.22,<5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
 
 [tool.setuptools.package-data]
-vicugna_inspector = ["*.css"]
+vicugna_inspector = ["*.css", "schemas/*.json"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

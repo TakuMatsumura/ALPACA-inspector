@@ -6,7 +6,7 @@ are installed separately. Retain their licenses when redistributing them,
 and check the actual versions and any bundled native libraries.
 Development tools are not part of the runtime distribution.
 
-## PyYAML 6.0.4 (MIT)
+## PyYAML 6.0.5 (MIT)
 
 Copyright (c) 2017-2021 Ingy döt Net
 Copyright (c) 2006-2016 Kirill Simonov

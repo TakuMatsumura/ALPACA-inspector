@@ -11,18 +11,31 @@ from . import impact, readers, rules, sources
 PLAN = "vicugna-inspector.plan/v1"
 LOCK = "vicugna-inspector.lock/v1"
 MAPPING = "vicugna-inspector.mapping/v1"
-RULESET = "0.3.0"
+RULESET = "0.4.0"
+
+
+_CANONICAL = json.JSONEncoder(sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
 def digest(value):
-    data = json.dumps(value, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    data = _CANONICAL.encode(value)
     return hashlib.sha256(data.encode()).hexdigest()
 
 
-def read(path: Path):
-    if not path.is_file() or path.is_symlink() or path.stat().st_size > 32 * 1024**2:
-        raise ValueError("Expected a regular metadata file up to 32 MiB")
-    obj = readers.load_data(path.read_text(encoding="utf-8-sig"), path.suffix.lower())
+def read(path: Path, *, previous=False):
+    # A local report includes the complete accepted and rejected histories.
+    # Keep the larger bound specific to JSON reports, never target documents.
+    suffix = path.suffix.lower()
+    large = previous and suffix == ".json"
+    mib = 128 if large else 32
+    size = mib * 1024**2
+    if not path.is_file() or path.is_symlink() or path.stat().st_size > size:
+        raise ValueError(f"Expected a regular metadata file up to {mib} MiB")
+    with path.open("rb") as stream:
+        raw = stream.read(size + 1)
+    if len(raw) > size:
+        raise ValueError(f"Metadata exceeds {mib} MiB")
+    obj = readers.load_data(raw.decode("utf-8-sig"), suffix, max_nodes=6_000_000 if large else None)
     if type(obj) is not dict:
         raise ValueError("Expected a JSON or YAML object")
     return obj
@@ -153,9 +166,10 @@ def validate(plan):
     for check in plan["checks"]:
         _check(check)
         key = identity(check)
-        if digest(key) in seen:
+        identity_digest = digest(key)
+        if identity_digest in seen:
             raise ValueError("Duplicate condition")
-        seen.add(digest(key))
+        seen.add(identity_digest)
         if check["rule"] == "test":
             if ("ci" in plan) != ("ci_job" in check):
                 raise ValueError("Every CI test needs a generic result and a planned ci_job")

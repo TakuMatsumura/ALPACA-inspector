@@ -1,0 +1,10 @@
+{
+  "schema": "vicugna-inspector.plan/v1",
+  "id": "extension-example",
+  "root": "target",
+  "requirements": ["R01"],
+  "mapping": "mapping.json",
+  "checks": [
+    {"id": "T01", "rule": "test", "format": "generic", "language": "javascript", "test": "reserve"}
+  ]
+}

@@ -5,6 +5,7 @@ import io
 import re
 
 from .ooxml import open_package, xml
+from .readers import AnalysisLimitError
 
 _MAX_CELLS = 100_000
 _NUMBER = re.compile(r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[Ee][+-]?[0-9]+)?")
@@ -17,17 +18,20 @@ def _csv(raw):
     with io.StringIO(raw.decode("utf-8-sig"), newline="") as stream:
         reader = csv.reader(stream, strict=True)
         columns = next(reader, [])
+        if len(columns) > 16_384:
+            raise AnalysisLimitError("CSV column limit exceeded")
         if (
             not columns
             or any(not name.strip() for name in columns)
-            or len(columns) > 16_384
             or len(set(columns)) != len(columns)
         ):
             raise ValueError("CSV needs unique non-empty headers")
         result = []
         for number, row in enumerate(reader, 2):
-            if len(row) != len(columns) or len(result) + len(row) > _MAX_CELLS:
-                raise ValueError("Invalid or oversized CSV table")
+            if len(result) + len(row) > _MAX_CELLS:
+                raise AnalysisLimitError("CSV cell limit exceeded")
+            if len(row) != len(columns):
+                raise ValueError("Invalid CSV row")
             for column, value in zip(columns, row, strict=True):
                 result.append({"row": number, "column": column, "value": value})
         return result
@@ -92,7 +96,7 @@ def _formula_cells(data, remaining):
             raise ValueError("Invalid formula range")
         remaining -= (bottom - top + 1) * (right - left + 1)
         if remaining < 0:
-            raise ValueError("Formula range limit exceeded")
+            raise AnalysisLimitError("Formula range limit exceeded")
         for row in range(top, bottom + 1):
             for col in range(left, right + 1):
                 if results.get((row, col)) != "EXTERNAL_REFERENCE":
@@ -130,10 +134,11 @@ def _worksheet(data, name, strings, result, budget):
         for cell in row.findall(_X + "c"):
             address = cell.get("r", "")
             pos = _coordinates(address)
+            if len(result) >= _MAX_CELLS:
+                raise AnalysisLimitError("Workbook cell limit exceeded")
             if (
                 address in seen
                 or row.get("r", str(pos[0])) != str(pos[0])
-                or len(result) >= _MAX_CELLS
                 or len(cell.findall(_X + "f")) > 1
                 or len(cell.findall(_X + "v")) > 1
                 or len(cell.findall(_X + "is")) > 1
@@ -175,7 +180,7 @@ def _xlsx(package):
 def read(raw: bytes, suffix: str) -> list[dict]:
     """CSV row 1 holds column names. XLSX coordinates are explicit A1 references."""
     if len(raw) > 8 * 1024 * 1024:
-        raise ValueError("Table too large")
+        raise AnalysisLimitError("Table too large")
     if suffix.lower() == ".csv":
         if b"\x00" in raw:
             raise ValueError("Expected text CSV")

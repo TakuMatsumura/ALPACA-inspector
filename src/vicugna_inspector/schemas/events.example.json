@@ -1,0 +1,5 @@
+{
+  "run_id": "demo-01",
+  "timestamp": "2026-12-15T12:00:00Z",
+  "tests": [{"name": "reserve", "code": 0}]
+}

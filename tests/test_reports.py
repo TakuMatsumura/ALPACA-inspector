@@ -337,3 +337,111 @@ def test_mapping_anchors_only_reference_the_bound_scope():
     assert 'href="#item0"' in trace and 'href="#item1"' not in trace
     assert "範囲 billing" in trace and "パッケージ内の対象ファイルなし" in page
     assert "shipping" not in reports.render(reports.redact(report))
+
+
+def test_workflow_for_correction_and_review_preserves_distinct_roles():
+    data = business_sample()
+    reviewer = data["items"][1]
+    reviewer["reviewer_role"] = "quality-owner"
+    reviewer["next"]["role"] = "依頼窓口"
+    html = reports.render(data)
+    tasks = html.split('<section class="tasks">')[1].split("</section>")[0]
+    assert "導入担当" in tasks and "固定" in tasks and "訂正" in tasks
+    assert "依頼窓口" in tasks and "確認者の役割" in tasks and "quality-owner" in tasks
+    assert "レビューと決裁" in html
+    reviewer["next"]["action"] = "verify"
+    html = reports.render(data)
+    assert "訂正後の資料一式" not in html and "対象版のレビューを依頼する" not in html
+    shared = reports.render(reports.redact(data))
+    assert "quality-owner" not in shared and "依頼窓口" not in shared
+
+
+def test_unsupported_files_and_unconfirmed_requirements_have_separate_labels():
+    data = sample()
+    data["items"][0]["rule"] = "test"
+    paths = [PRIVATE, "module2.js", "module3.js"]
+    data["manifest"]["files"] = [{"path": p, "status": "unsupported"} for p in paths]
+    data["manifest"]["counts"] = {"unsupported": 3}
+    html = reports.render(data)
+    scope = html.split('<section class="scope">')[1].split("<details>")[0]
+    assert "形式未対応" in scope and "module2.js" in scope and "ほか1件" in scope
+    assert "module3.js" not in scope and "試験結果" in scope and "本文" in scope
+    assert "対応先が未確定の要件" in html and PRIVATE not in html
+    shared = reports.render(reports.redact(data))
+    assert "module2.js" not in shared and "private" not in shared
+    guide = reports.render(scan(data["manifest"]))
+    assert "試験結果の照合" not in guide
+
+
+def test_scope_and_version_in_exclusion_hints_are_local_only():
+    data = sample()
+    item = data["items"][0]
+    item["scope"] = "mobile"
+    item["next"]["target"] = "b" * 64
+    item["excluded"] = [
+        {"reason": "WRONG_SCOPE", "scope": "batch<script>", "record": "r1"},
+        {"reason": "WRONG_TARGET", "target": "a" * 64, "record": "r2"},
+    ]
+    data["target"] = "b" * 64
+    html = reports.render(data)
+    tasks = html.split('<section class="tasks">')[1].split("</section>")[0]
+    assert "batch&lt;script&gt;" in tasks and "mobile" in tasks
+    assert "aaaaaaaaaaaa" in tasks and "bbbbbbbbbbbb" in tasks
+    assert "旧版" not in tasks
+    shared = reports.render(reports.redact(data))
+    for secret in ("batch", "mobile", "aaaaaaaaaaaa", "bbbbbbbbbbbb"):
+        assert secret not in shared
+
+
+def test_duplicate_hint_only_when_an_item_is_satisfied():
+    data = sample()
+    item = data["items"][0]
+    item.update(
+        state="satisfied",
+        reasons=[],
+        accepted=[{"result": "success", "record": "1"}],
+        excluded=[{"reason": "DUPLICATE", "result": "success", "record": "1"}],
+    )
+    html = reports.render(data)
+    assert "重複分の再試験は不要" in html.split('<section class="scope">')[0]
+    item.update(state="review", reasons=["CONFLICT"], accepted=[])
+    assert "重複分の再試験は不要" not in reports.render(data)
+
+
+def test_local_plan_and_scopes_in_heading_without_leaking_to_shared():
+    data = sample()
+    data["plan_id"] = "Plan" + PRIVATE
+    data["items"][0]["scope"] = "billing"
+    data["items"][1]["scope"] = "service"
+    heading = reports.render(data).split("<h1>")[1].split("</h1>")[0]
+    assert "Planprivate&lt;" in heading and "範囲 billing" in heading and "service" in heading
+    assert PRIVATE not in heading
+    shared = reports.render(reports.redact(data))
+    assert not any(secret in shared for secret in ("Planprivate", "billing", "service"))
+
+
+def test_review_requester_is_distinct_from_required_reviewer_role():
+    data = business_sample()
+    item = data["items"][1]
+    item["next"]["role"] = "業務係"
+    item["reviewer_role"] = "審査班"
+    tasks = reports.render(data).split('<section class="tasks">')[1].split("</section>")[0]
+    assert "依頼元　業務係" in tasks and "依頼先（確認者の役割）　審査班" in tasks
+    assert tasks.index("依頼元　業務係") < tasks.index("依頼先（確認者の役割）　審査班")
+    assert "依頼元" not in reports.render(reports.redact(data))
+
+
+def test_exclusion_summary_shows_origin_of_success_only():
+    data = sample()
+    item = data["items"][0]
+    item.update(
+        scope="api",
+        excluded=[
+            {"result": "failure", "reason": "WRONG_SCOPE", "scope": "other", "record": "0"},
+            {"result": "success", "reason": "WRONG_SCOPE", "scope": "web<>", "record": "1"},
+        ],
+    )
+    summary = reports.render(data).split("<aside>")[1].split("</aside>")[0]
+    assert "web&lt;&gt; の成功記録を api では除外" in summary
+    assert "other" not in summary
+    assert "web" not in reports.render(reports.redact(data))
